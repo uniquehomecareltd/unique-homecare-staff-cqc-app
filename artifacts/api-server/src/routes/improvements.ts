@@ -100,7 +100,7 @@ async function linkedRecordsExist(kloeId: number | null | undefined, evidenceIds
   return { valid: true };
 }
 
-router.use(managerOnly);
+router.use("/improvements", managerOnly);
 
 router.get("/improvements", async (req, res): Promise<void> => {
   const query = ListImprovementsQueryParams.safeParse(req.query);

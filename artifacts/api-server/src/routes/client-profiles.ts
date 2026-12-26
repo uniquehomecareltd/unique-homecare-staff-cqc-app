@@ -18,7 +18,7 @@ import { reconcile, reconcileProfile } from "../lib/clientCrossCheck";
 import { documentDraftView, documentFingerprint, documentSnapshot, draftState, reconcileDocumentDraft, DOCUMENT_DRAFT_CONSENT_VERSION } from "../lib/clientDocumentDraft";
 
 const router: IRouter = Router();
-router.use(managerOnly);
+router.use("/client-profiles", managerOnly);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SOURCE_BYTES, files: 1, fields: 0 } });
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

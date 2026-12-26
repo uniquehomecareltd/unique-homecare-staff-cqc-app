@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@workspace/auth-web";
 import { useToast } from "@/hooks/use-toast";
 import {
   FileText,
@@ -64,6 +65,8 @@ const LEGACY_DOC_TYPES = new Set([
 export default function DocumentsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canManage = user?.role === "admin";
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -302,10 +305,13 @@ export default function DocumentsPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Documents</h1>
         <p className="text-muted-foreground mt-2">
-          Upload policies, reports, and evidence. Our AI will analyze them and suggest KLOE matches.
+          {canManage
+            ? "Upload policies, reports, and evidence. Our AI will analyze them and suggest KLOE matches."
+            : "Read the service policies, procedures, and compliance files."}
         </p>
       </div>
 
+      {canManage && (
       <Card
         className={`border-2 border-dashed transition-colors ${
           isDragging ? "border-primary bg-primary/5" : "border-muted-foreground/25"
@@ -337,6 +343,7 @@ export default function DocumentsPage() {
           </Button>
         </CardContent>
       </Card>
+      )}
 
       {Object.entries(uploadProgress).length > 0 && (
         <div className="space-y-3" data-testid="upload-progress-list">
@@ -386,6 +393,7 @@ export default function DocumentsPage() {
                 <DocumentCard
                   key={doc.id}
                   doc={doc}
+                  canManage={canManage}
                   isExpanded={expandedDocs.has(doc.id)}
                   isRetrying={retryingIds.has(doc.id)}
                   isDuplicateError={isDuplicateError}
@@ -437,6 +445,7 @@ export default function DocumentsPage() {
 
 function DocumentCard({
   doc,
+  canManage,
   isExpanded,
   isRetrying,
   isDuplicateError,
@@ -448,6 +457,7 @@ function DocumentCard({
   onCreateAction,
 }: {
   doc: UploadedDocument;
+  canManage: boolean;
   isExpanded: boolean;
   isRetrying: boolean;
   isDuplicateError: boolean;
@@ -586,9 +596,16 @@ function DocumentCard({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" asChild>
+              <a href={`/api/documents/${doc.id}/file`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                Open
+              </a>
+            </Button>
+            {canManage && (
             <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); onDelete(); }} data-testid={`button-delete-${doc.id}`}>
               <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
             </Button>
+            )}
             {isExpanded ? <ChevronUp className="w-5 h-5 text-muted-foreground" /> : <ChevronDown className="w-5 h-5 text-muted-foreground" />}
           </div>
         </div>
@@ -615,7 +632,7 @@ function DocumentCard({
             </div>
           )}
 
-          {currentDoc.status === "error" && !isRetrying && (
+          {canManage && currentDoc.status === "error" && !isRetrying && (
             <div className="bg-destructive/10 text-destructive p-4 rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -662,6 +679,13 @@ function DocumentCard({
             </div>
           )}
 
+          {currentDoc.extractedText && (
+            <div>
+              <h4 className="text-sm font-semibold mb-2 uppercase tracking-wider text-muted-foreground">Document text</h4>
+              <p className="text-sm leading-relaxed whitespace-pre-wrap">{currentDoc.extractedText}</p>
+            </div>
+          )}
+
           {currentDoc.status === "done" && !isRetrying && analysis && (
             <>
               <div>
@@ -701,9 +725,11 @@ function DocumentCard({
                             <Badge variant="secondary" className="shrink-0">{sugg.kloeCode}</Badge>
                           </div>
                           <p className="text-muted-foreground mb-3">{sugg.description}</p>
+                          {canManage && (
                           <Button size="sm" variant="secondary" className="w-full" onClick={() => handleAddEvidence(sugg)} data-testid={`button-add-evidence-${doc.id}-${idx}`}>
                             <Plus className="w-4 h-4 mr-2" /> Add as Evidence
                           </Button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -724,9 +750,11 @@ function DocumentCard({
                             </div>
                           </div>
                           <p className="text-muted-foreground mb-3">{sugg.description}</p>
+                          {canManage && (
                           <Button size="sm" variant="secondary" className="w-full" onClick={() => handleAddAction(sugg)} data-testid={`button-add-action-${doc.id}-${idx}`}>
                             <Plus className="w-4 h-4 mr-2" /> Add as Action
                           </Button>
+                          )}
                         </div>
                       ))}
                     </div>

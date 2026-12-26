@@ -14,8 +14,10 @@ import {
   AnalyseDocumentParams,
   RemoveDuplicateErrorDocumentParams,
 } from "@workspace/api-zod";
-import { ObjectStorageService, isPersonnelObjectPath } from "../lib/objectStorage";
+import { ObjectStorageService, ObjectNotFoundError, isPersonnelObjectPath } from "../lib/objectStorage";
+import { managerOnly } from "../middlewares/managerOnly";
 import { logger } from "../lib/logger";
+import { Readable } from "node:stream";
 import {
   analyseDocumentText,
   classifyDocumentError,
@@ -194,7 +196,7 @@ router.get("/documents", async (_req, res): Promise<void> => {
   res.json(rows.map(formatDoc));
 });
 
-router.post("/documents", async (req, res): Promise<void> => {
+router.post("/documents", managerOnly, async (req, res): Promise<void> => {
   const parsed = CreateDocumentBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -222,6 +224,46 @@ router.post("/documents", async (req, res): Promise<void> => {
   });
 });
 
+router.get("/documents/:id/file", async (req, res): Promise<void> => {
+  const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const params = GetDocumentParams.safeParse({ id: raw });
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const [doc] = await db.select().from(documentsTable).where(eq(documentsTable.id, params.data.id));
+  if (!doc) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
+  if (isPersonnelObjectPath(doc.objectPath)) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
+
+  try {
+    const objectFile = await documentRouteDeps.storage.getObjectEntityFile(doc.objectPath);
+    const response = await new ObjectStorageService().downloadObject(objectFile);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    res.setHeader("Content-Disposition", `inline; filename="${doc.fileName.replaceAll('"', "")}"`);
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (error) {
+    if (error instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Document file not found" });
+      return;
+    }
+    logger.error({ err: error, documentId: doc.id }, "Failed to read document file");
+    res.status(500).json({ error: "Failed to read document file" });
+  }
+});
+
 router.get("/documents/:id", async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = GetDocumentParams.safeParse({ id: raw });
@@ -239,7 +281,7 @@ router.get("/documents/:id", async (req, res): Promise<void> => {
   res.json(formatDoc(doc));
 });
 
-router.delete("/documents/:id/duplicate-error", async (req, res): Promise<void> => {
+router.delete("/documents/:id/duplicate-error", managerOnly, async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = RemoveDuplicateErrorDocumentParams.safeParse({ id: raw });
   if (!params.success) {
@@ -306,7 +348,7 @@ router.delete("/documents/:id/duplicate-error", async (req, res): Promise<void> 
   res.status(outcome.status).json({ error: outcome.error });
 });
 
-router.delete("/documents/:id", async (req, res): Promise<void> => {
+router.delete("/documents/:id", managerOnly, async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = DeleteDocumentParams.safeParse({ id: raw });
   if (!params.success) {
@@ -344,7 +386,7 @@ router.delete("/documents/:id", async (req, res): Promise<void> => {
   res.status(outcome.status).json({ error: outcome.error });
 });
 
-router.post("/documents/:id/analyse", async (req, res): Promise<void> => {
+router.post("/documents/:id/analyse", managerOnly, async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = AnalyseDocumentParams.safeParse({ id: raw });
   if (!params.success) {

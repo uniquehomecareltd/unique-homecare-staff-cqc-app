@@ -73,7 +73,7 @@ async function validateLinks(kloeId: number | null | undefined, evidenceIds: num
   return null;
 }
 
-router.use(managerOnly);
+router.use("/responsive-care", managerOnly);
 
 router.get("/responsive-care", async (req, res): Promise<void> => {
   const query = ListResponsiveCareRecordsQueryParams.safeParse(req.query);

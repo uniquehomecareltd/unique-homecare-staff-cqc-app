@@ -15,7 +15,7 @@ import { assertSourceIds, CONSENT_VERSION, EMPTY, normalizeIds, reconcile, snaps
 import { sourceScanState } from "../lib/clientSourceScanning";
 
 const router: IRouter = Router();
-router.use(managerOnly);
+router.use("/client-profiles", managerOnly);
 const uuid = (id: unknown): id is string => typeof id === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 const keys = (data: unknown, allowed: string[]) =>

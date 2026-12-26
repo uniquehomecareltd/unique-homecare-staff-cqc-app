@@ -38,7 +38,7 @@ async function afterAuditWrite(id: number, req: Request): Promise<void> {
   await reconcileLinkedSource("audits", id).catch((err) =>
     req.log.error({ err }, "Saved monthly audit, but automatic AI review could not be reconciled"));
 }
-router.use(managerOnly);
+router.use("/monthly-audits", managerOnly);
 
 const CHECKLIST = [
   {

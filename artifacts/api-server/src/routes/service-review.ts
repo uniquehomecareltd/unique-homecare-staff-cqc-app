@@ -13,7 +13,7 @@ import { emptyServiceProgress, isServiceReviewBackgroundEnabled, kickServiceRevi
 import { initialNodes, SERVICE_MAX_ATTEMPTS, synthesisPlan } from "../lib/serviceReviewModel";
 
 const router: IRouter = Router();
-router.use(managerOnly);
+router.use("/service-review", managerOnly);
 
 async function triggerServiceReview(requesterId: string) {
   if (isServiceReviewBackgroundEnabled()) {
