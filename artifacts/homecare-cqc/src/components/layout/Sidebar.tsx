@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { InstallAppButton } from "@/components/InstallAppButton"; // KLO93
 import {
   LayoutDashboard,

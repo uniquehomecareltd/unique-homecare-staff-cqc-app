@@ -1,0 +1,30 @@
+export const CQC_DOMAINS = [
+  { id: 1, name: "Safe", description: "People are protected from abuse and avoidable harm." },
+  { id: 2, name: "Effective", description: "Care, treatment and support achieve good outcomes and promote a good quality of life." },
+  { id: 3, name: "Caring", description: "Staff involve and treat people with compassion, kindness, dignity and respect." },
+  { id: 4, name: "Responsive", description: "Services are organised so that they meet people's needs." },
+  { id: 5, name: "Well-led", description: "Leadership, management and governance assure high-quality, person-centred care." },
+] as const;
+
+export const CQC_KLOES = [
+  { id: 1, domainId: 1, code: "S1", question: "How are people protected from abuse, neglect and discrimination?" },
+  { id: 2, domainId: 1, code: "S2", question: "How are risks to people assessed and their safety monitored and managed?" },
+  { id: 3, domainId: 1, code: "S3", question: "How does the service make sure that there are sufficient numbers of suitable staff?" },
+  { id: 4, domainId: 1, code: "S4", question: "How are medicines managed safely?" },
+  { id: 5, domainId: 1, code: "S5", question: "How well are people protected by the prevention and control of infection?" },
+  { id: 6, domainId: 2, code: "E1", question: "How does the service ensure that people's care and treatment achieve good outcomes and promote a good quality of life?" },
+  { id: 7, domainId: 2, code: "E2", question: "How does the service make sure that staff have the skills, knowledge and experience to deliver effective care and support?" },
+  { id: 8, domainId: 2, code: "E3", question: "How does the service work with other organisations to deliver effective care and support?" },
+  { id: 9, domainId: 2, code: "E4", question: "How does the service support people to eat and drink enough to maintain a balanced diet?" },
+  { id: 10, domainId: 2, code: "E5", question: "How does the service make sure that people receive effective care when their needs change?" },
+  { id: 11, domainId: 3, code: "C1", question: "How does the service ensure that people are treated with kindness, respect and compassion?" },
+  { id: 12, domainId: 3, code: "C2", question: "How does the service support people to express their views and be involved in making decisions about their care?" },
+  { id: 13, domainId: 3, code: "C3", question: "How is people's privacy and dignity respected and promoted?" },
+  { id: 14, domainId: 4, code: "R1", question: "How do people receive personalised care that is responsive to their needs?" },
+  { id: 15, domainId: 4, code: "R2", question: "How are people's concerns and complaints listened and responded to and used to improve the quality of care?" },
+  { id: 16, domainId: 4, code: "R3", question: "How are people supported at the end of their life to have a comfortable, dignified and pain-free death?" },
+  { id: 17, domainId: 5, code: "W1", question: "How does the service promote a positive culture that is person-centred, open, inclusive and empowering?" },
+  { id: 18, domainId: 5, code: "W2", question: "How does the service demonstrate good management and leadership?" },
+  { id: 19, domainId: 5, code: "W3", question: "How does the service engage with people, staff, the public and local organisations?" },
+  { id: 20, domainId: 5, code: "W4", question: "How does the service continuously learn, improve, innovate and ensure sustainability?" },
+] as const;

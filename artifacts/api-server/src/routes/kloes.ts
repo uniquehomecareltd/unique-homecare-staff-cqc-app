@@ -7,7 +7,7 @@ import {
   UpdateKloeBody,
   ListKloesQueryParams,
 } from "@workspace/api-zod";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, isOpenAiConfigured } from "@workspace/integrations-openai-ai-server";
 import { managerOnly } from "../middlewares/managerOnly";
 import { loadReviewDecisionSets } from "../lib/dataReview";
 import { generateAndSaveReadinessReport, ReadinessReportError } from "../lib/readinessReportGenerator";
@@ -203,6 +203,7 @@ router.patch("/kloes/:id", async (req, res): Promise<void> => {
 // POST /api/kloes/:id/suggest-rating — AI-generated CQC rating suggestion
 router.post("/kloes/:id/suggest-rating", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Not authenticated." }); return; }
+  if (!isOpenAiConfigured()) { res.status(503).json({ error: "AI rating suggestions are unavailable until an OpenAI API key is configured." }); return; }
 
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = GetKloeParams.safeParse({ id: raw });
@@ -318,6 +319,7 @@ Respond in this exact JSON format:
 
 // POST /api/kloes/:id/suggest-actions — AI-generated improvement actions for a low-rated KLOE
 router.post("/kloes/:id/suggest-actions", async (req, res): Promise<void> => {
+  if (!isOpenAiConfigured()) { res.status(503).json({ error: "AI action suggestions are unavailable until an OpenAI API key is configured." }); return; }
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Not authenticated." }); return; }
 
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -455,6 +457,7 @@ Respond in this exact JSON format:
 // POST /api/kloes/suggest-overall-rating — AI overall readiness report across all KLOEs
 router.post("/kloes/suggest-overall-rating", async (req, res): Promise<void> => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Not authenticated." }); return; }
+  if (!isOpenAiConfigured()) { res.status(503).json({ error: "AI readiness reports are unavailable until an OpenAI API key is configured." }); return; }
 
   try {
     const report = await generateAndSaveReadinessReport();

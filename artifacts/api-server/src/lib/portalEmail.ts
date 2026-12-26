@@ -1,8 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
-import { ReplitConnectors } from "@replit/connectors-sdk";
 import { PortalError } from "./portalAccess";
-
-const connectors = new ReplitConnectors();
+import { sendResendEmail } from "./resendMail";
 const DEFAULT_FROM = "Unique Homecare <onboarding@resend.dev>";
 export const ORGANISATION = "Unique Homecare";
 export const LINK_PLACEHOLDER = "{{private_link}}";
@@ -19,7 +17,9 @@ export type ProviderOutcome = {
 
 /** Only the published deployment may email real people; development is limited to Resend's synthetic test inboxes. */
 export function deliveryMode(): DeliveryMode {
-  return process.env.REPLIT_DEPLOYMENT === "1" ? "live" : "test_recipients_only";
+  if (process.env.REPLIT_DEPLOYMENT === "1") return "live";
+  if (process.env.NODE_ENV === "production" && process.env.RESEND_API_KEY?.trim()) return "live";
+  return "test_recipients_only";
 }
 export function recipientAllowed(email: string, mode = deliveryMode()) {
   return mode === "live" || /^[a-z0-9._+-]+@resend\.dev$/i.test(email.trim());
@@ -67,9 +67,9 @@ const providerMessage = (data: unknown) => {
 export async function sendPortalEmail(input: { deliveryId: string; to: string; subject: string; text: string }): Promise<ProviderOutcome> {
   let timer: NodeJS.Timeout | undefined;
   try {
-    const request = connectors.proxy("resend", "/emails", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": `portal-email/${input.deliveryId}` },
+    const request = sendResendEmail({
+      path: "/emails",
+      headers: { "Idempotency-Key": `portal-email/${input.deliveryId}` },
       body: JSON.stringify({
         from: process.env.PORTAL_EMAIL_FROM?.trim() || process.env.RECOVERY_EMAIL_FROM?.trim() || DEFAULT_FROM,
         to: [input.to], subject: input.subject, text: input.text, html: toHtml(input.text),

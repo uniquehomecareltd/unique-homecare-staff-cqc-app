@@ -1,6 +1,6 @@
 // KLO93: Incidents & Health Concerns Log with CQC Regulation 18 check.
 import { useEffect, useMemo, useState } from "react";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { api, ukDate } from "@/lib/klo93";
 import { Plus, ShieldAlert } from "lucide-react";
 

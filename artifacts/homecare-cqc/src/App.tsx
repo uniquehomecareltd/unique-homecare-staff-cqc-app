@@ -39,7 +39,7 @@ import CareClients from "@/pages/CareClients";
 import ClientDetail from "@/pages/ClientDetail";
 import ForgotPin from "@/pages/ForgotPin";
 import ResetPin from "@/pages/ResetPin";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import logo from "/unique-homecare-logo.png";
 import ClientProfile from "@/pages/ClientProfile";
 import ServiceReview from "@/pages/ServiceReview";

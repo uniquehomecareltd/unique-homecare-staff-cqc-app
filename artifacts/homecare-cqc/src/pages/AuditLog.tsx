@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useListAudits, getListAuditsQueryKey, useCreateAudit, getAudit, type Audit } from "@workspace/api-client-react";
 import { AuditDetail } from "./AuditDetail";
 import { AuditDrafts } from "@/components/AuditDrafts";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { RatingBadge } from "@/components/shared/RatingBadge";
 import { Input } from "@/components/ui/input";

@@ -1,9 +1,12 @@
 import bcrypt from "bcryptjs";
 import { db } from "@workspace/db";
-import { appDataSeedsTable, kloeQuestionsTable, questionnairesTable, questionnaireAnswersTable, responsiveCareTable, staffInvitesTable, usersTable } from "@workspace/db";
+import { appDataSeedsTable, domainsTable, kloeQuestionsTable, kloesTable, questionnairesTable, questionnaireAnswersTable, responsiveCareTable, staffInvitesTable, usersTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { CQC_QUESTIONS } from "./cqcSeedData";
+import { CQC_DOMAINS, CQC_KLOES } from "./kloeSeedData";
 import { logger } from "./logger";
+import { bootstrapSchema } from "./schemaBootstrap";
+import { restoreStoredObjectsFromDatabase } from "./localObjectStore";
 import { retrySourceCleanup } from "./clientSourceDocuments";
 import { migrateClientProfileShares } from "./clientProfileShareMigration";
 import { migrateClientCrossChecks } from "./clientCrossCheckMigration";
@@ -48,6 +51,9 @@ const SEED_STAFF = [
 ];
 
 export async function runStartupTasks(): Promise<void> {
+  const { importedExisting } = await bootstrapSchema();
+  const restored = await restoreStoredObjectsFromDatabase();
+  if (restored > 0) logger.info({ restored }, "Restored uploaded files from PostgreSQL");
   await migrateCareClientArchiveColumns();
   await migrateClientProfileShares();
   await migrateClientCrossChecks();
@@ -116,11 +122,25 @@ export async function runStartupTasks(): Promise<void> {
       .finally(() => { active = false; });
   }, 60_000).unref();
   try {
+    await seedDomainsAndKloesIfEmpty();
     await seedKloeQuestionsIfEmpty();
-    await seedStaffMembers();
-    await seedResponsiveCareExamples();
-    await ensureStaffCodes();
-    await migrateToPinAuth();
+    if (!importedExisting) {
+      await seedStaffMembers();
+      await seedResponsiveCareExamples();
+      await ensureStaffCodes();
+      await migrateToPinAuth();
+    } else {
+      const [{ count }] = await db.select({ count: sql<number>`COUNT(*)::int` }).from(usersTable);
+      if (count === 0) {
+        await seedStaffMembers();
+        await ensureStaffCodes();
+        await migrateToPinAuth();
+      } else {
+        logger.info({ count }, "Existing users found — skipping staff seed and PIN reset");
+        await seedResponsiveCareExamples();
+        await ensureStaffCodes();
+      }
+    }
   } catch (err) {
     logger.error({ err }, "Startup tasks failed");
   }
@@ -261,6 +281,26 @@ async function ensureStaffCodes(): Promise<void> {
   if (assigned > 0) logger.info({ assigned }, "Assigned staff codes to existing accounts and invites");
 }
 
+async function seedDomainsAndKloesIfEmpty(): Promise<void> {
+  const [{ domainCount }] = await db
+    .select({ domainCount: sql<number>`COUNT(*)::int` })
+    .from(domainsTable);
+  if (domainCount === 0) {
+    await db.insert(domainsTable).values([...CQC_DOMAINS]);
+    logger.info({ inserted: CQC_DOMAINS.length }, "CQC domains seeded");
+  }
+
+  const [{ kloeCount }] = await db
+    .select({ kloeCount: sql<number>`COUNT(*)::int` })
+    .from(kloesTable);
+  if (kloeCount === 0) {
+    await db.insert(kloesTable).values([...CQC_KLOES]);
+    await db.execute(sql`SELECT setval(pg_get_serial_sequence('kloes', 'id'), (SELECT MAX(id) FROM kloes))`);
+    await db.execute(sql`SELECT setval(pg_get_serial_sequence('domains', 'id'), (SELECT MAX(id) FROM domains))`);
+    logger.info({ inserted: CQC_KLOES.length }, "CQC KLOEs seeded");
+  }
+}
+
 async function seedKloeQuestionsIfEmpty(): Promise<void> {
   const [{ count }] = await db
     .select({ count: sql<number>`COUNT(*)::int` })
@@ -294,6 +334,14 @@ async function seedKloeQuestionsIfEmpty(): Promise<void> {
 }
 
 async function seedStaffMembers(): Promise<void> {
+  const [{ count }] = await db
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(usersTable);
+  if (count > 0) {
+    logger.info({ count }, "users already present — skipping staff seed");
+    return;
+  }
+
   const pinHash = await bcrypt.hash("0000", 12);
 
   for (const a of SEED_ADMIN) {

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import {
   useGetStaffPortal, useCreateHealthRound, useCancelHealthRound, getGetStaffPortalQueryKey,
   type StaffPortal as StaffPortalData, type HealthRound,

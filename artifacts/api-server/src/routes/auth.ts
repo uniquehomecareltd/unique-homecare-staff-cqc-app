@@ -78,7 +78,7 @@ async function getNextStaffCode(): Promise<string> {
 function setSessionCookie(res: Response, sid: string) {
   res.cookie(SESSION_COOKIE, sid, {
     httpOnly: true,
-    secure: true,
+    secure: process.env.COOKIE_SECURE === "true" || (process.env.NODE_ENV === "production" && process.env.COOKIE_SECURE !== "false"),
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_TTL,

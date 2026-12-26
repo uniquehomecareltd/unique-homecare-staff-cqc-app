@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
 import test, { mock, beforeEach, afterEach } from "node:test";
-import { ReplitConnectors } from "@replit/connectors-sdk";
 import { eq, inArray } from "drizzle-orm";
 import { accountRecoveryTokensTable, db, pool, sessionsTable, usersTable, recoveryRequestWindowsTable } from "@workspace/db";
 import app from "../app";
@@ -109,8 +108,9 @@ for (const order of ["issue-issue", "issue-reset", "reset-issue"] as const) {
     const sid = `session-${userId}`;
     const initialHash = await hashPassword("12349876");
     const sent: string[] = [];
-    const provider = mock.method(ReplitConnectors.prototype, "proxy", async (...args: unknown[]) => {
-      const payload = JSON.parse((args[2] as { body: string }).body);
+    process.env.RESEND_API_KEY = "test-resend-key";
+    const provider = mock.method(globalThis, "fetch", async (...args: unknown[]) => {
+      const payload = JSON.parse((args[1] as { body: string }).body);
       assert.deepEqual(payload.to, [email]);
       sent.push(payload.text.match(/reset-pin\/([a-f0-9]{64})/)[1]);
       return new Response("{}", { status: 200 });
@@ -184,7 +184,8 @@ test("failed recovery email retires its token and permits retry with the same ge
   const userId = `email-failure-${crypto.randomUUID()}`;
   const email = `${userId}@example.test`;
   let calls = 0;
-  const provider = mock.method(ReplitConnectors.prototype, "proxy", async () => {
+  process.env.RESEND_API_KEY = "test-resend-key";
+  const provider = mock.method(globalThis, "fetch", async () => {
     calls++;
     return new Response("{}", { status: calls === 1 ? 500 : 200 });
   });

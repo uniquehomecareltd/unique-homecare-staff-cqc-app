@@ -12,7 +12,7 @@ import {
   getVisitSpotCheckMonthlySummary, useCreateVisitSpotCheckMonthlyAssessment,
 } from "@workspace/api-client-react";
 import type { VisitSpotCheck, VisitSpotCheckInput, VisitSpotCheckObservation, VisitSpotCheckActionInput, VisitTrainingNeed, VisitSpotCheckMonthlySummary, CreateVisitSpotCheckMonthlyAssessment200 } from "@workspace/api-client-react";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { Form } from "@/components/ui/form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";

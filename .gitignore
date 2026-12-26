@@ -64,3 +64,5 @@ attached_assets/
 *.bak-klo93
 .env
 .env.*
+data/
+.pglite/

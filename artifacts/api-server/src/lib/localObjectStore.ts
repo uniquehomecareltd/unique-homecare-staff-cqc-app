@@ -1,0 +1,250 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, existsSync } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pool } from "@workspace/db";
+
+export type StoredMetadata = {
+  contentType?: string;
+  size?: string | number;
+  generation?: string;
+  metadata?: Record<string, string>;
+};
+
+type StoredRow = {
+  object_key: string;
+  content_type: string | null;
+  size_bytes: number;
+  generation: string;
+  metadata: Record<string, string> | null;
+  bytes: Buffer;
+};
+
+const pendingUploads = new Map<string, { bucketName: string; objectName: string; expiresAt: number }>();
+
+export function uploadDir(): string {
+  return path.resolve(process.env.UPLOAD_DIR?.trim() || "data/uploads");
+}
+
+export function objectKey(bucketName: string, objectName: string): string {
+  return `${bucketName}/${objectName}`.replaceAll("\\", "/");
+}
+
+function diskPath(bucketName: string, objectName: string): string {
+  const key = objectKey(bucketName, objectName);
+  if (key.includes("..") || path.isAbsolute(objectName)) {
+    throw new Error("Invalid object path");
+  }
+  return path.join(uploadDir(), key);
+}
+
+function generationFor(bytes: Buffer, mtimeMs: number): string {
+  return createHash("sha256").update(bytes).update(String(Math.trunc(mtimeMs))).digest("hex").slice(0, 32);
+}
+
+async function ensureStoreTable(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS local_stored_objects (
+      object_key text PRIMARY KEY,
+      content_type text,
+      size_bytes integer NOT NULL,
+      generation text NOT NULL,
+      metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+      bytes bytea NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+}
+
+async function readRow(key: string): Promise<StoredRow | null> {
+  await ensureStoreTable();
+  const result = await pool.query<StoredRow>(
+    "SELECT object_key, content_type, size_bytes, generation, metadata, bytes FROM local_stored_objects WHERE object_key = $1",
+    [key],
+  );
+  return result.rows[0] ?? null;
+}
+
+async function writeRow(key: string, bytes: Buffer, contentType: string | undefined, metadata: Record<string, string>, generation: string): Promise<void> {
+  await ensureStoreTable();
+  await pool.query(
+    `INSERT INTO local_stored_objects (object_key, content_type, size_bytes, generation, metadata, bytes, updated_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, now())
+     ON CONFLICT (object_key) DO UPDATE SET
+       content_type = EXCLUDED.content_type,
+       size_bytes = EXCLUDED.size_bytes,
+       generation = EXCLUDED.generation,
+       metadata = EXCLUDED.metadata,
+       bytes = EXCLUDED.bytes,
+       updated_at = now()`,
+    [key, contentType ?? null, bytes.length, generation, JSON.stringify(metadata), bytes],
+  );
+}
+
+async function restoreToDisk(bucketName: string, objectName: string, bytes: Buffer): Promise<void> {
+  const filePath = diskPath(bucketName, objectName);
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, bytes);
+}
+
+export async function restoreStoredObjectsFromDatabase(): Promise<number> {
+  await ensureStoreTable();
+  await mkdir(uploadDir(), { recursive: true });
+  const result = await pool.query<{ object_key: string; bytes: Buffer }>(
+    "SELECT object_key, bytes FROM local_stored_objects",
+  );
+  let restored = 0;
+  for (const row of result.rows) {
+    const filePath = path.join(uploadDir(), row.object_key);
+    if (!existsSync(filePath)) {
+      await mkdir(path.dirname(filePath), { recursive: true });
+      await writeFile(filePath, row.bytes);
+      restored++;
+    }
+  }
+  return restored;
+}
+
+export class LocalFile {
+  readonly bucket: { name: string };
+  constructor(
+    public readonly bucketName: string,
+    public readonly name: string,
+  ) {
+    this.bucket = { name: bucketName };
+  }
+
+  private key(): string {
+    return objectKey(this.bucketName, this.name);
+  }
+
+  async exists(): Promise<[boolean]> {
+    if (existsSync(diskPath(this.bucketName, this.name))) return [true];
+    return [Boolean(await readRow(this.key()))];
+  }
+
+  async save(bytes: Buffer | Uint8Array | string, options?: { contentType?: string; resumable?: boolean }): Promise<void> {
+    const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+    const filePath = diskPath(this.bucketName, this.name);
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, buffer);
+    const info = await stat(filePath);
+    const existing = await this.getMetadata().catch(() => [{ metadata: {} as Record<string, string> }]);
+    const metadata = existing[0]?.metadata ?? {};
+    const generation = generationFor(buffer, info.mtimeMs);
+    await writeRow(this.key(), buffer, options?.contentType, metadata, generation);
+    await writeFile(`${filePath}.meta.json`, JSON.stringify({
+      contentType: options?.contentType,
+      metadata,
+      generation,
+    }));
+  }
+
+  async download(): Promise<[Buffer]> {
+    const filePath = diskPath(this.bucketName, this.name);
+    if (existsSync(filePath)) return [await readFile(filePath)];
+    const row = await readRow(this.key());
+    if (!row) throw new Error("Object not found");
+    await restoreToDisk(this.bucketName, this.name, row.bytes);
+    return [row.bytes];
+  }
+
+  createReadStream(_options?: unknown): Readable {
+    const filePath = diskPath(this.bucketName, this.name);
+    if (existsSync(filePath)) return createReadStream(filePath);
+    const stream = new Readable({ read() {} });
+    void this.download()
+      .then(([bytes]) => {
+        stream.push(bytes);
+        stream.push(null);
+      })
+      .catch((error) => stream.destroy(error instanceof Error ? error : new Error("Object not found")));
+    return stream;
+  }
+
+  async delete(options?: { ignoreNotFound?: boolean }): Promise<void> {
+    const filePath = diskPath(this.bucketName, this.name);
+    await rm(filePath, { force: true });
+    await rm(`${filePath}.meta.json`, { force: true });
+    await ensureStoreTable();
+    const result = await pool.query("DELETE FROM local_stored_objects WHERE object_key = $1", [this.key()]);
+    if (!options?.ignoreNotFound && result.rowCount === 0 && !existsSync(filePath)) {
+      // Disk was already gone; treat as deleted.
+    }
+  }
+
+  async getMetadata(): Promise<[StoredMetadata]> {
+    const filePath = diskPath(this.bucketName, this.name);
+    const metaPath = `${filePath}.meta.json`;
+    if (existsSync(filePath)) {
+      const info = await stat(filePath);
+      let sidecar: { contentType?: string; metadata?: Record<string, string>; generation?: string } = {};
+      if (existsSync(metaPath)) {
+        sidecar = JSON.parse(await readFile(metaPath, "utf8")) as typeof sidecar;
+      }
+      const bytes = await readFile(filePath);
+      return [{
+        contentType: sidecar.contentType || "application/octet-stream",
+        size: info.size,
+        generation: sidecar.generation || generationFor(bytes, info.mtimeMs),
+        metadata: sidecar.metadata ?? {},
+      }];
+    }
+    const row = await readRow(this.key());
+    if (!row) throw new Error("Object not found");
+    await restoreToDisk(this.bucketName, this.name, row.bytes);
+    return [{
+      contentType: row.content_type || "application/octet-stream",
+      size: row.size_bytes,
+      generation: row.generation,
+      metadata: row.metadata ?? {},
+    }];
+  }
+
+  async setMetadata(update: { metadata?: Record<string, string>; contentType?: string }): Promise<void> {
+    const [current] = await this.getMetadata();
+    const [bytes] = await this.download();
+    const metadata = { ...(current.metadata ?? {}), ...(update.metadata ?? {}) };
+    const filePath = diskPath(this.bucketName, this.name);
+    const generation = current.generation || generationFor(bytes, Date.now());
+    await writeFile(`${filePath}.meta.json`, JSON.stringify({
+      contentType: update.contentType || current.contentType,
+      metadata,
+      generation,
+    }));
+    await writeRow(this.key(), bytes, update.contentType || current.contentType, metadata, generation);
+  }
+}
+
+export const objectStorageClient = {
+  bucket(bucketName: string) {
+    return {
+      name: bucketName,
+      file(objectName: string, _options?: { generation?: string }) {
+        return new LocalFile(bucketName, objectName);
+      },
+    };
+  },
+};
+
+export function createDirectUploadUrl(bucketName: string, objectName: string, ttlSec: number): string {
+  const token = randomUUID();
+  pendingUploads.set(token, { bucketName, objectName, expiresAt: Date.now() + ttlSec * 1000 });
+  return `/api/storage/direct/${token}`;
+}
+
+export function consumeDirectUpload(token: string): { bucketName: string; objectName: string } | null {
+  const pending = pendingUploads.get(token);
+  pendingUploads.delete(token);
+  if (!pending || pending.expiresAt < Date.now()) {
+    return null;
+  }
+  return pending;
+}
+
+export function lookupDirectUpload(token: string): { bucketName: string; objectName: string } | null {
+  const pending = pendingUploads.get(token);
+  if (!pending || pending.expiresAt < Date.now()) return null;
+  return pending;
+}

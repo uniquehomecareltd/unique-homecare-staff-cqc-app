@@ -33,9 +33,12 @@ export const portalHandler = (work: (req: Request, res: Response) => Promise<voi
     }
   };
 export function publishedPortalUrl(path = "/staff-portal") {
-  const base = process.env.PUBLIC_APP_URL;
-  if (!base) throw new PortalError(503, "The published portal address has not been configured.");
+  const base = process.env.PUBLIC_APP_URL?.trim();
+  if (!base) return path;
   const u = new URL(base);
-  if (u.protocol !== "https:") throw new PortalError(503, "The published portal address must use HTTPS.");
+  const local = u.hostname === "127.0.0.1" || u.hostname === "localhost";
+  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) {
+    throw new PortalError(503, "The published portal address must use HTTPS.");
+  }
   return new URL(path, u).toString();
 }

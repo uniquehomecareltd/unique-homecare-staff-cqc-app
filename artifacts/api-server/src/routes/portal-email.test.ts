@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import test, { mock } from "node:test";
 import express from "express";
 import { sql } from "drizzle-orm";
-import { ReplitConnectors } from "@replit/connectors-sdk";
 import { db, usersTable, healthRoundsTable, healthFormsTable } from "@workspace/db";
 import router from "./index";
 
@@ -32,8 +31,10 @@ test("manager-approved portal emails: preview, privacy, dev recipient guard, ide
     const transactionMock = mock.method(db, "transaction", async (work: (c: typeof tx) => Promise<unknown>) => tx.transaction(work));
     const calls: { headers: Record<string, string>; body: any }[] = [];
     let nextStatus: number[] = [];
-    const provider = mock.method(ReplitConnectors.prototype, "proxy", async (...args: unknown[]) => {
-      const init = args[2] as { headers: Record<string, string>; body: string };
+    process.env.RESEND_API_KEY = "test-resend-key";
+    process.env.SESSION_SECRET = process.env.SESSION_SECRET || "test-session-secret";
+    const provider = mock.method(globalThis, "fetch", async (...args: unknown[]) => {
+      const init = args[1] as { headers: Record<string, string>; body: string };
       calls.push({ headers: init.headers, body: JSON.parse(init.body) });
       const status = nextStatus.shift() ?? 200;
       return new Response(JSON.stringify(status === 200 ? { id: `msg_${calls.length}` } : { name: "validation_error", message: "Synthetic refusal" }), { status });

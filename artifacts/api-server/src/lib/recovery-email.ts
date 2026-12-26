@@ -1,7 +1,5 @@
-import { ReplitConnectors } from "@replit/connectors-sdk";
+import { sendResendEmail } from "./resendMail";
 
-const connectors = new ReplitConnectors();
-const DEFAULT_PUBLIC_APP_URL = "https://homecare-kloe-cqc.replit.app";
 const DEFAULT_FROM = "Unique Homecare <onboarding@resend.dev>";
 
 function escapeHtml(value: string) {
@@ -14,9 +12,13 @@ function escapeHtml(value: string) {
 }
 
 function getPublicAppUrl() {
-  const configured = process.env.PUBLIC_APP_URL?.trim() || DEFAULT_PUBLIC_APP_URL;
+  const configured = process.env.PUBLIC_APP_URL?.trim();
+  if (!configured) {
+    return new URL("http://127.0.0.1");
+  }
   const url = new URL(configured);
-  if (url.protocol !== "https:") {
+  const local = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
     throw new Error("PUBLIC_APP_URL must use HTTPS.");
   }
   return url;
@@ -37,9 +39,8 @@ export async function sendPinRecoveryEmail({
   const safeName = escapeHtml(name);
   const safeStaffCode = escapeHtml(staffCode);
 
-  const response = await connectors.proxy("resend", "/emails", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+  const response = await sendResendEmail({
+    path: "/emails",
     body: JSON.stringify({
       from: process.env.RECOVERY_EMAIL_FROM?.trim() || DEFAULT_FROM,
       to: [to],

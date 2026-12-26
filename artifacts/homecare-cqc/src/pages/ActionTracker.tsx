@@ -1,7 +1,7 @@
 // KLO93: Audit Action Close-Out & Paper MAR Tracker.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { api, ukDate, ukMonth } from "@/lib/klo93";
 import { ListChecks } from "lucide-react";
 

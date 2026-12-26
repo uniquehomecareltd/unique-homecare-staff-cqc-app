@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import {
   useGetHealthForm, useSaveHealthForm, getGetHealthFormQueryKey,
   HealthAnswerResponse, type HealthAnswer, type HealthForm as HealthFormData,

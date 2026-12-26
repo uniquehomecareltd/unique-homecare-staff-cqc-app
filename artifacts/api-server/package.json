@@ -30,7 +30,6 @@
     "test:safeguarding": "tsx --test --test-force-exit src/routes/safeguarding.test.ts"
   },
   "dependencies": {
-    "@google-cloud/storage": "^8.2.0",
     "@workspace/api-zod": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/integrations-openai-ai-server": "workspace:*",
@@ -39,10 +38,8 @@
     "cors": "^2.8.6",
     "drizzle-orm": "catalog:",
     "express": "^5.2.1",
-    "google-auth-library": "^10.7.0",
     "mammoth": "^1.13.0",
     "multer": "^2.4.0",
-    "openid-client": "^6.8.4",
     "pdf-parse": "^2.4.5",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",

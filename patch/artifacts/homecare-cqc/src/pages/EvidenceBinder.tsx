@@ -1,7 +1,7 @@
 // KLO93: Inspection-Day Evidence Binder (read-only, live).
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { api } from "@/lib/klo93";
 import { BookOpen, Printer } from "lucide-react";
 

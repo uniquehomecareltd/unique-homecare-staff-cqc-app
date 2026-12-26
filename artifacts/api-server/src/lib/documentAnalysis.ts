@@ -1,5 +1,5 @@
 import { z } from "zod/v4";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, isOpenAiConfigured } from "@workspace/integrations-openai-ai-server";
 import { ObjectNotFoundError } from "./objectStorage";
 
 export const DOCUMENT_ANALYSIS_MODEL = "gpt-6.1-sol";
@@ -534,6 +534,15 @@ export async function analyseDocumentText(
   const trimmed = text.trim();
   if (!trimmed) {
     throw new DocumentAnalysisError("EMPTY_TEXT");
+  }
+
+  if (!isOpenAiConfigured() && runCompletion === defaultCompletionRunner) {
+    return {
+      summary: `AI analysis is not configured, so ${fileName} was stored with extracted text only.`,
+      kloeMatches: [],
+      evidenceSuggestions: [],
+      actionSuggestions: [],
+    };
   }
 
   const { chunks, truncated } = splitTextIntoChunks(trimmed);

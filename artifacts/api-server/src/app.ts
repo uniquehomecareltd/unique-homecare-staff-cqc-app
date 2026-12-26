@@ -2,10 +2,15 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
+import path from "node:path";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { authMiddleware } from "./middlewares/authMiddleware";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { privacyPolicyHtml } from "./privacyPolicyHtml"; // KLO93PRIVACY
+import { consumeDirectUpload } from "./lib/localObjectStore";
+import { objectStorageClient } from "./lib/objectStorage";
 
 const app: Express = express();
 
@@ -41,6 +46,34 @@ app.use("/api/client-profiles", (_req: Request, res: Response, next: NextFunctio
 });
 app.use("/api/clients", express.json({ limit: "256kb" }));
 app.use("/api/client-profiles", express.json({ limit: "256kb" }));
+app.put(
+  "/api/storage/direct/:token",
+  express.raw({ type: "*/*", limit: "12mb" }),
+  async (req: Request, res: Response) => {
+    const token = Array.isArray(req.params.token) ? req.params.token[0] : req.params.token;
+    const pending = token ? consumeDirectUpload(token) : null;
+    if (!pending) {
+      res.status(404).json({ error: "Upload URL is invalid or has expired." });
+      return;
+    }
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? []);
+    if (!bytes.length) {
+      res.status(400).json({ error: "Empty upload." });
+      return;
+    }
+    try {
+      const file = objectStorageClient.bucket(pending.bucketName).file(pending.objectName);
+      await file.save(bytes, {
+        resumable: false,
+        contentType: typeof req.headers["content-type"] === "string" ? req.headers["content-type"] : "application/octet-stream",
+      });
+      res.status(200).json({ ok: true });
+    } catch (error) {
+      req.log?.error({ err: error }, "Direct upload failed");
+      res.status(500).json({ error: "Failed to store upload" });
+    }
+  },
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -52,6 +85,28 @@ app.get(["/privacy", "/privacy/"], (_req: Request, res: Response) => {
 app.use(authMiddleware);
 
 app.use("/api", router);
+
+function frontendDistDir(): string | null {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, "../../homecare-cqc/dist/public"),
+    path.resolve(process.cwd(), "artifacts/homecare-cqc/dist/public"),
+    path.resolve(process.cwd(), "dist/public"),
+  ];
+  return candidates.find((dir) => existsSync(path.join(dir, "index.html"))) ?? null;
+}
+
+const publicDir = frontendDistDir();
+if (publicDir) {
+  app.use(express.static(publicDir, { index: false, fallthrough: true }));
+  app.get(/^(?!\/api\/).*/, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+    res.sendFile(path.join(publicDir, "index.html"));
+  });
+}
 // Do not log or echo parser/database errors for sensitive client requests.
 app.use(/^\/api\/(?:clients|client-profiles|staff-portal|recruitment-access|personnel-files)(?:\/|$)/, (error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const status = typeof error === "object" && error !== null && "status" in error &&

@@ -1,7 +1,7 @@
 // KLO93: Staff Compliance Expiry Radar (read-only).
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useAuth } from "@workspace/replit-auth-web";
+import { useAuth } from "@workspace/auth-web";
 import { api, ukDate } from "@/lib/klo93";
 import { Radar } from "lucide-react";
 
