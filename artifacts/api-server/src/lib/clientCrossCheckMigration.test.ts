@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { sql } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { migrateClientCrossChecks } from "./clientCrossCheckMigration";
+
+test("production startup migration builds opted-out table on a pre-feature schema and is idempotent", async () => {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL search_path TO pg_temp, public`);
+    await tx.execute(sql`CREATE TEMP TABLE clients (id uuid PRIMARY KEY) ON COMMIT DROP`);
+    await tx.execute(sql`CREATE TEMP TABLE users (id varchar PRIMARY KEY) ON COMMIT DROP`);
+    await tx.execute(sql`CREATE TEMP TABLE client_source_documents (id uuid PRIMARY KEY) ON COMMIT DROP`);
+    await tx.execute(sql`CREATE TEMP TABLE care_client_plans (id integer PRIMARY KEY) ON COMMIT DROP`);
+    await tx.execute(sql`CREATE TEMP TABLE kloe_questions (id integer PRIMARY KEY, question_text text, help_text text, kloe_id integer) ON COMMIT DROP`);
+    await tx.execute(sql`CREATE TEMP TABLE kloes (id integer PRIMARY KEY, code text, question text) ON COMMIT DROP`);
+    await migrateClientCrossChecks(tx);
+    await migrateClientCrossChecks(tx);
+    const table = await tx.execute(sql`SELECT to_regclass('pg_temp.client_cross_checks') AS name`);
+    assert.ok(table.rows[0]?.name);
+    await tx.execute(sql`INSERT INTO clients (id) VALUES ('11111111-1111-4111-8111-111111111111')`);
+    await tx.execute(sql`INSERT INTO client_cross_checks (profile_id) VALUES ('11111111-1111-4111-8111-111111111111')`);
+    const result = await tx.execute(sql`SELECT enabled, status, source_ids, findings FROM client_cross_checks`);
+    assert.equal(result.rows[0]?.enabled, 0);
+    assert.equal(result.rows[0]?.status, "pending");
+    assert.deepEqual(result.rows[0]?.source_ids, { feedback: [], spotChecks: [], audits: [] });
+    assert.deepEqual(result.rows[0]?.findings, []);
+    const expansion = await tx.execute(sql`SELECT consent_version FROM client_cross_checks`);
+    assert.equal(expansion.rows[0]?.consent_version, 1, "old opt-ins cannot send newly covered record types without renewed consent");
+    const documentColumns = await tx.execute(sql`SELECT extracted_text, extraction_error FROM client_source_documents LIMIT 0`);
+    assert.deepEqual(documentColumns.rows, []);
+    const planColumns = await tx.execute(sql`SELECT scan_status FROM care_client_plans LIMIT 0`);
+    assert.deepEqual(planColumns.rows, []);
+    await tx.execute(sql`UPDATE client_cross_checks SET enabled = 1, status = 'ready', fingerprint = 'old'`);
+    await tx.execute(sql`INSERT INTO kloe_questions (id, question_text) VALUES (1, 'Synthetic old criterion')`);
+    const pending = await tx.execute(sql`SELECT status, fingerprint FROM client_cross_checks`);
+    assert.equal(pending.rows[0]?.status, "pending", "KLOE criterion writes durably invalidate a result");
+    assert.equal(pending.rows[0]?.fingerprint, null);
+    await tx.execute(sql`DELETE FROM clients WHERE id = '11111111-1111-4111-8111-111111111111'`);
+    assert.equal((await tx.execute(sql`SELECT * FROM client_cross_checks`)).rows.length, 0);
+  });
+});

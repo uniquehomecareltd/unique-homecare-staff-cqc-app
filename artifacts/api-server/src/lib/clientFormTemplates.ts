@@ -1,0 +1,617 @@
+// Online versions of the Unique Homecare client admission & governance paperwork
+// (UH-CF-01 to UH-CF-04 and the client service agreement). Field keys are stored
+// with each record, so bump `version` if a key is renamed or removed.
+
+export type ClientFormFieldKind = "text" | "textarea" | "date" | "datetime" | "select" | "signature" | "tel" | "email";
+export type ClientFormField = {
+  key: string; label: string; kind: ClientFormFieldKind; required: boolean; hint: string; options: string[]; default: string;
+};
+export type ClientFormSection = { title: string; intro: string; paragraphs: string[]; fields: ClientFormField[] };
+export type ClientFormTemplate = {
+  key: string; code: string; title: string; description: string; regulations: string; version: number;
+  /** Assigned carers may read the completed form; otherwise managers only. */
+  sharedWithCarers: boolean; sections: ClientFormSection[];
+};
+
+type Opts = Partial<Pick<ClientFormField, "required" | "hint" | "options" | "default">>;
+const f = (kind: ClientFormFieldKind) => (key: string, label: string, o: Opts = {}): ClientFormField =>
+  ({ key, label, kind, required: o.required ?? false, hint: o.hint ?? "", options: o.options ?? [], default: o.default ?? "" });
+const text = f("text"), area = f("textarea"), date = f("date"), sign = f("signature"), select = f("select");
+const req = { required: true };
+const section = (title: string, fields: ClientFormField[], intro = "", paragraphs: string[] = []): ClientFormSection =>
+  ({ title, intro, paragraphs, fields });
+const check = (key: string, label: string) => [
+  select(`${key}`, label, { required: true, options: ["Yes", "No", "Pending", "N/A"] }),
+  text(`${key}Evidence`, "Evidence or outstanding action"),
+];
+
+const homeCheck = (key: string, label: string) => [
+  select(key, label, { required: true, options: ["Safe", "Risk", "N/A"] }),
+  text(`${key}Notes`, "Controls or follow-up"),
+];
+
+const done = (key: string, label: string, required = true) => [
+  select(key, label, { required, options: ["Done", "Pending", "N/A"] }),
+  text(`${key}Evidence`, "Evidence / reference"),
+];
+
+export const clientFormTemplates: ClientFormTemplate[] = [
+  {
+    key: "service_agreement", code: "Service agreement v2.1", title: "Client service agreement",
+    description: "Private and Direct Payment home care. Complete the personalised details before signing. Enter N/A where not applicable.",
+    regulations: "Regulations 9, 11, 17, 19", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Your details", [
+        text("clientName", "Client full name", req),
+        area("careAddress", "Address where care will be delivered (including postcode)", req),
+        date("agreementDate", "Agreement date", req), date("commencementDate", "Care commencement date", req),
+        text("clientContact", "Client telephone / email (or preferred contact method)", req),
+        text("representativeName", "Representative / authorised payer name (if applicable)"),
+        text("representativeAuthority", "Relationship and legal authority / payer capacity (or N/A)"),
+      ], "Your care provider: Unique Homecare Services Ltd (company no. 10288241), Appleton House, 1-2 Rope Walk, Garstang, Preston PR3 1NS. Registered Manager: Michelle Thompson. CQC provider ID 1-2950156428, location ID 1-3039182422. Telephone 01995 638083, info@unique-homecare.co.uk."),
+      section("Your personalised care", [
+        text("funding", "Funding arrangement (private / Direct Payment / other agreed funding)", req),
+        area("billingDetails", "Billing name, address and email (if different from care address)"),
+        text("carePlanReference", "Care plan reference / version / date and review arrangements", req),
+        area("agreedCare", "Agreed care and support", { required: true, hint: "For example personal care, dementia support, Cooking with Care, companionship, respite, medication support." }),
+        area("visitSchedule", "Visit schedule: days, agreed time windows, duration, number of care professionals per visit", req),
+        text("weeklyHours", "Estimated total care hours per week", req), text("minimumVisit", "Agreed minimum visit duration (or N/A)"),
+        area("emergencyArrangements", "Emergency / out-of-hours contact arrangements and contingency plan reference", req),
+      ], "The agreed schedule and current care plan form part of your service agreement. Our usual care delivery hours are 08:00-22:00 daily. We do not provide routine overnight or live-in care under this agreement."),
+      section("Your fees and payment", [
+        text("weekdayRate", "Weekday rate (GBP per hour)", req), text("weekendRate", "Weekend rate (GBP per hour)", req),
+        text("bankHolidayRate", "Bank holiday rate (GBP/hour or multiplier)", req), text("enhancedRate", "Other enhanced rate (GBP/hour or multiplier)"),
+        area("enhancedDates", "Enhanced charge dates / times (e.g. Christmas Eve and New Year's Eve) and rate basis"),
+        text("doubleUpRate", "Double-up rate / charging basis, if applicable (per worker or combined)"),
+        text("weeklyEstimate", "Estimated weekly total (GBP)", req), text("mileage", "Mileage charge (GBP per mile / N/A)"),
+        area("otherCosts", "Other agreed costs, outings, shopping, travel or additional charges (state calculation or N/A)"),
+        text("invoiceFrequency", "Invoice frequency", { required: true, default: "Monthly" }),
+        text("paymentDue", "Payment due", { required: true, default: "7 days from invoice date" }),
+        area("paymentMethod", "Payment method and any funding split / client contribution (or N/A)", req),
+        text("clientNotice", "Notice for client to end care", req), text("providerNotice", "Notice for provider to end care", req),
+        text("cancellationNotice", "Visit cancellation notice", { required: true, default: "72 hours" }),
+        text("feeChangeNotice", "Fee change notice (proposed minimum)", { required: true, default: "30 days" }),
+      ], "All rates and estimated costs must be confirmed in writing before care begins.", [
+        "The estimated cost is based on the agreed schedule and is not a fixed package price unless expressly agreed. Applicable taxes, if any, must be included in the quoted price. No undisclosed fees or duplicate charges for funded visits.",
+      ]),
+      section("Terms of the agreement", [], "Please read these terms with the client or their representative before signing.", [
+        "1. What we will provide — We will deliver the services recorded in your agreed care plan and schedule with reasonable care and skill, in line with your assessed needs, preferences and our CQC registration. Care may include personal care, companionship, dementia support, respite, meal planning and preparation, practical support and medication support where assessed and agreed. We will agree any service limits in advance. We do not replace emergency services or clinical professionals.",
+        "2. Your care plan and reviews — We will complete an assessment and develop your plan with you, or a person lawfully acting for you, taking account of what matters to you. We will keep your needs and risks under review and discuss changes with you. You may request a review at any time. Material changes to visits, services or charges will be confirmed in writing; urgent safety changes will be explained as soon as possible.",
+        "3. Dignity, choice and consent — We respect your privacy, independence, beliefs, culture and protected characteristics. You may choose, decline or withdraw consent to care. We will explain the risks and available alternatives and record decisions respectfully. We will support communication and make reasonable adjustments. If there is doubt about capacity for a specific decision, we will follow the Mental Capacity Act 2005, including supported decision-making and lawful best-interest decisions where required.",
+        "4. Your care team and continuity — We aim to provide a small, consistent team. Staff will be suitably recruited, checked, trained, supervised and competent for the tasks assigned. We will arrange appropriate cover for absence, communicate significant changes or delays and prioritise safety. Exact staff or visit times cannot always be guaranteed; if a visit cannot safely take place, we will contact you or your agreed representative and follow the contingency plan.",
+        "5. Medication, nutrition and clinical support — Medication assistance is limited to the assessed, documented level of support, provided by competent staff and recorded appropriately. We will report concerns and contact health professionals as required. Food preparation and hydration support will reflect your preferences and assessed dietary, allergy and swallowing needs. Clinical or delegated tasks require appropriate assessment, authorisation, training and agreement.",
+        "6. Access and your responsibilities — Please provide accurate information about your needs, medication, contact details and changes in circumstances; safe access to your home and suitable equipment or supplies for agreed tasks. Tell us about relevant risks such as pets, smoking, infection, unsafe equipment or hazards. We will work with you on proportionate solutions. Keys and access codes will be handled securely under agreed arrangements and returned or access removed when care ends.",
+        "7. Safety, emergencies and safeguarding — We assess risks, follow infection prevention procedures and take reasonable steps to prevent harm. In an emergency, staff will seek appropriate help, including calling 999 if necessary, and notify agreed contacts when appropriate. If we cannot gain entry or believe you may be at risk, we will follow the no-access or escalation plan. We will report and act on suspected abuse, neglect or exploitation, including financial abuse, and make referrals to relevant authorities where required. We may pause a specific unsafe task and arrange proportionate alternatives; we will not abandon essential care.",
+        "8. Financial support and property — Staff must not withdraw cash, obtain cashback, use a client PIN or handle client cash. If agreed in your financial support plan, shopping may be completed using a bank-authorised arrangement (such as a designated carers card), within its contactless limit, or via agreed company-paid purchases and reimbursement. If payment requires a PIN or cannot be safely completed, staff will stop and contact the office for an alternative. Purchases need prior authority, agreed limits, receipts and a clear record. Staff may not borrow money, accept significant gifts, or act outside the agreed financial arrangement.",
+        "9. Confidentiality and your records — We keep confidential care, visit and financial records securely. We use your information to organise, deliver and monitor care, meet legal duties and administer this agreement, in accordance with UK GDPR and the Data Protection Act 2018. We share information only where lawful and necessary, including for safeguarding, with relevant professionals or authorised people. Family access is arranged separately in accordance with your wishes and legal rights. Our privacy notice explains lawful bases, retention, rights and how to raise concerns.",
+        "10. Invoices and fee changes — We will provide itemised invoices based on agreed rates, chargeable visits and authorised expenses. Pay by the agreed method and deadline above. Please contact us promptly about a query; undisputed sums remain payable. We will give at least the agreed notice of any proposed fee increase or other material contract change, explaining the reason, new rate and date. You may decline and end care without penalty before the change takes effect, with safe transition arrangements. No retrospective increase or additional charge without agreement.",
+        "11. Visit cancellations, holidays and hospital admission — Please contact the office as soon as possible if you need to cancel or change visits. Give the agreed cancellation notice above for planned absences. For shorter notice, a charge may be made only for reasonable net losses actually incurred, up to the agreed visit price, allowing for costs saved and staff redeployment. We will consider emergencies, hospital admission and exceptional circumstances individually; we will review ongoing arrangements promptly. No charge applies where we cancel or fail to deliver a visit; any appropriate refund or other remedy will be provided. No duplicate cancellation and service charge.",
+        "12. Ending the agreement — There is no fixed long-term commitment unless separately and fairly agreed. You or we may end care by giving the respective written notice above. We will discuss and support a safe transition, involving relevant professionals or funders as appropriate. Where there is a serious safety concern, inability to meet needs or material breach (including persistent non-payment), we will discuss the issue, assess risk, allow reasonable time to resolve it where possible and work with relevant parties to avoid unsafe interruption. Immediate action is limited to what is necessary for safety or legal obligations. Your statutory rights to end a contract remain unaffected.",
+        "13. Death, final invoices and liability — The agreement ends on the client's death; no ongoing care fees or notice charges accrue afterwards. Only properly due charges up to that point and authorised expenses remain payable by the liable party or estate, as applicable. We will return property and settle any account balance. Nothing in this agreement excludes liability for negligence causing death or personal injury, fraud, or any liability or rights that cannot lawfully be excluded. Your rights under the Consumer Rights Act 2015, including appropriate remedies for deficient service, remain in full.",
+        "14. Complaints, feedback and duty of candour — We welcome feedback and will investigate concerns promptly, fairly and without discrimination or disadvantage to your care. Contact the Registered Manager, Michelle Thompson, on 01995 638083 or info@unique-homecare.co.uk, or write to our care office. We will explain our complaints procedure, agree appropriate timescales, keep you informed and provide a written outcome. We will be open and transparent about care, apologise and meet statutory duty of candour requirements when applicable.",
+        "Independent support — Local Government and Social Care Ombudsman (privately arranged care, including Direct Payments): 0300 061 0614, www.lgo.org.uk/adult-social-care. Care Quality Commission (does not normally resolve individual complaints): 03000 616161, www.cqc.org.uk/contact-us. Safeguarding: contact your local authority adult safeguarding team; call 999 if there is immediate danger. You may also seek independent advocacy or advice.",
+        "15. Contract formation and cancellation rights — We will provide this agreement and the estimated charges in writing before services begin, as far as reasonably practicable. You may ask questions, seek independent advice and receive a copy in an accessible format. The Consumer Contracts Regulations 2013 generally exclude social services, including long-term care, to the extent the exemption applies. If any part of your agreed services falls within statutory distance or off-premises cancellation rules, we will give the applicable cancellation information and obtain any required express request before starting within the statutory cancellation period. Nothing removes statutory cancellation rights.",
+        "16. Your agreement and governing law — This agreement, its completed schedules and agreed care plan record the terms of your care. Changes to contractual fees or obligations must be agreed or made in accordance with clause 10, and documented. If a term is invalid, the remaining terms continue where lawful. This agreement is governed by the law of England and Wales. Nothing limits your right to use an appropriate court, complaints body or other legal remedy.",
+      ]),
+      section("Agreement and signatures", [
+        text("signerName", "Client / representative full name", req), date("signerDate", "Date signed", req),
+        text("signerCapacity", "Capacity and scope of authority (e.g. client, property and financial affairs attorney, deputy)", req),
+        sign("signerSignature", "Client / authorised representative signature", { required: true, hint: "The signer types their full name to sign." }),
+        text("providerSignatory", "Provider signatory name / role", { required: true, default: "Michelle Thompson / Registered Manager" }),
+        date("providerDate", "Date signed by provider", req),
+        sign("providerSignature", "Signature for Unique Homecare Services Ltd", req),
+        area("payerDetails", "Separate payer: name, agreed financial responsibility and any limit (or N/A)", { hint: "Complete only if a separate payer expressly agrees to be personally responsible for the charges. A relative or representative is not personally liable merely because they sign for the client." }),
+        sign("payerSignature", "Separate payer signature (if applicable)"), text("payerDate", "Date signed by separate payer (or N/A)"),
+      ], "Complete all fields first. Each signer must sign personally, date their signature and retain the complete signed agreement.", [
+        "By signing, I confirm that I have had the opportunity to read and discuss this agreement, including the care schedule, rates, estimated costs, payment, cancellation and notice arrangements. I agree to the terms in the capacity stated below. I understand that signing does not replace consent to individual care interventions. I have been offered a copy of the care plan, privacy notice and complaints information.",
+      ]),
+    ],
+  },
+  {
+    key: "initial_enquiry", code: "UH-CF-01", title: "Initial client enquiry",
+    description: "Record only information necessary to respond to the enquiry. Confirm the person is aware of the referral where appropriate. Do not promise care before assessment and management approval.",
+    regulations: "Regulations 9, 12, 17", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Enquiry", [
+        f("datetime")("enquiryAt", "Enquiry date and time", req), text("receivedBy", "Received by", req),
+        text("clientName", "Client full name / preferred name", req), date("dateOfBirth", "Date of birth (if known)"),
+        area("address", "Home address and postcode"),
+        f("tel")("telephone", "Client telephone"), text("contactMethod", "Preferred contact method / email"),
+        text("referrer", "Referrer name and relationship"), text("referrerContact", "Referrer contact details"),
+        select("funding", "Funding", { options: ["Private", "Direct Payment", "Other", "Unknown"] }),
+        area("reason", "Reason for enquiry, desired outcomes and support requested", req),
+        area("requestedVisits", "Requested visits, days, duration and start date"),
+        area("safetyConcerns", "Known immediate safety, health, mobility or access concerns"),
+        area("involvement", "How the person wishes to be involved; accessibility or communication needs"),
+        area("nextStep", "Next step, owner and agreed follow-up date", req),
+        sign("completedBy", "Completed by / typed signature", req), date("completedDate", "Date", req),
+      ]),
+      section("Enquiry follow-up", [
+        area("existingSupport", "Existing support and professionals involved"),
+        area("suitability", "Potential suitability (coverage, capacity, type of care, hours); concerns"),
+        area("adviceGiven", "Information or advice provided, including alternatives if unable to support"),
+        area("contactAttempts", "Contact attempts and dates"),
+        select("outcome", "Outcome", { options: ["Assessment booked", "Pending", "Declined", "Referred elsewhere"] }),
+        area("outcomeReason", "Reason for outcome"),
+        text("assessmentAppointment", "Assessment appointment / date"), text("assessor", "Allocated assessor"),
+        sign("followUpBy", "Follow-up completed by / typed signature"), date("followUpDate", "Date"),
+      ]),
+    ],
+  },
+  {
+    key: "pre_admission", code: "UH-CF-02", title: "Pre-admission suitability and approval",
+    description: "For each check record Yes / No / Pending / N/A and document the evidence or outstanding action. A pending critical safety requirement must be resolved before care starts.",
+    regulations: "Regulations 9, 12, 17, 18", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Client", [
+        text("clientName", "Client name / reference", req), date("assessmentDate", "Assessment date", req),
+        area("proposedService", "Proposed service and planned visit schedule", req),
+      ]),
+      section("Service suitability checks", [
+        ...check("serviceArea", "Within service area and operating hours (08:00-22:00)"),
+        ...check("scope", "Needs within scope of registration and service model"),
+        ...check("staffing", "Sufficient staff availability and continuity"),
+        ...check("competence", "Staff competence / specialist training confirmed"),
+        ...check("safeDurations", "Safe visit durations, travel time and staffing levels"),
+        ...check("equipment", "Equipment, access and moving/handling safe"),
+        ...check("medication", "Medication and clinical responsibilities agreed"),
+        ...check("contingency", "Emergency cover and contingency arrangements"),
+        ...check("consent", "Consent / legal authority and funding confirmed"),
+      ]),
+      section("Decision", [
+        area("unmetNeeds", "Unmet needs, risks, dependencies or conditions of acceptance"),
+        select("decision", "Decision", { required: true, options: ["Accept", "Accept subject to conditions", "Defer", "Decline"] }),
+        area("rationale", "Rationale for decision", req),
+        area("actions", "Actions, owner and deadline; alternative signposting if declined"),
+        sign("managerSignature", "Manager / typed signature", req), date("signedDate", "Date", req),
+      ]),
+    ],
+  },
+  {
+    key: "holistic_assessment", code: "UH-CF-03", title: "Holistic client assessment",
+    description: "Complete with the person, using their own words where possible. Include the source of information, what the person can do independently, what support they want and risks or actions. Do not infer incapacity from a diagnosis.",
+    regulations: "Regulations 9, 10, 11, 12, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("About the person", [
+        text("clientName", "Client full name / preferred name", req), date("dateOfBirth", "Date of birth"),
+        area("address", "Home address and postcode"), text("contact", "Telephone / preferred contact"),
+        text("assessmentWhenWhere", "Assessment date / location", req),
+        area("assessor", "Assessor, role and people involved; consent to assessment", req),
+        area("priorities", "Reason for assessment and the person's priorities / desired outcomes", req),
+        area("healthHistory", "Relevant health history, diagnoses, allergies and current symptoms"),
+        area("professionals", "GP, community nurses, other professionals and contact details"),
+        area("communication", "Communication, language, sensory needs and accessible information"),
+        area("capacity", "Capacity concerns, support to decide, advocacy / legal authority (cross-reference)"),
+      ]),
+      section("Daily living and physical wellbeing", [
+        area("mobility", "Mobility, transfers, falls history, equipment and assistance required"),
+        area("personalCare", "Personal care, bathing, dressing, grooming, privacy and preferences"),
+        area("continence", "Toileting, continence, catheter / stoma and clinical responsibilities"),
+        area("nutrition", "Nutrition, hydration, meal preferences, swallowing risks, shopping / Cooking with Care"),
+        area("medication", "Medication: self-management, prompting, administration, other responsible parties"),
+        area("skin", "Skin integrity, pressure risks, pain, sleep and comfort"),
+      ]),
+      section("Emotional wellbeing and independence", [
+        area("cognition", "Cognition, memory, emotional wellbeing, distress triggers and effective reassurance"),
+        area("routines", "Daily routines, meaningful activities, interests, beliefs, cultural needs and relationships"),
+        area("whatMatters", "What matters most; abilities, independence and goals"),
+        area("home", "Home, equipment, household members, pets and environmental risks"),
+        area("existingSupport", "Existing informal and professional support; carer needs / respite"),
+        area("finance", "Financial support, transport, outings and community access needs"),
+      ]),
+      section("Agreed outcomes and next steps", [
+        area("outcomes", "Agreed outcomes, desired support and what the person will continue to do", req),
+        area("visitPattern", "Recommended visit pattern, duration, number of staff and timing preferences", req),
+        area("risks", "Risks, controls, referrals and equipment / training needed before start"),
+        area("unmetNeeds", "Clinical or other needs not met by Unique and who will meet them"),
+        area("contingency", "Contingency / emergency arrangements and care plan references"),
+        area("views", "Person's views, involvement, any disagreement or declined support"),
+        date("reviewDate", "Proposed review date"), text("decision", "Decision / next step"),
+        sign("assessorSignature", "Assessor / typed signature", req), date("assessorDate", "Date", req),
+        sign("clientSignature", "Client / lawful representative typed signature (if appropriate)"), date("clientDate", "Date"),
+      ]),
+    ],
+  },
+  {
+    key: "about_me", code: "UH-CF-04", title: "About me – what matters to me",
+    description: "Use the person's own words or record who helped complete this profile. Share only information relevant to their care.",
+    regulations: "Regulations 9, 10", version: 1, sharedWithCarers: true,
+    sections: [
+      section("About me", [
+        text("name", "My name / preferred name", req), date("dateCompleted", "Date completed", req),
+        area("myLife", "My life, people who matter to me, and what I am proud of"),
+        area("usualDay", "My usual day and how I like my home and routines"),
+        area("enjoy", "What I enjoy: hobbies, food, music, places and conversations"),
+        area("safe", "What makes me feel safe and comfortable; how I prefer to be supported"),
+        area("dislikes", "Things I dislike, worries, triggers or boundaries"),
+        area("communicate", "How I communicate and make choices; cultural, faith or personal preferences"),
+        area("goals", "What I want to keep doing myself and goals for my care"),
+        text("completedBy", "Completed by / relationship", req), date("reviewDate", "Review date"),
+      ]),
+    ],
+  },
+  {
+    key: "care_plan", code: "UH-CF-05", title: "Personalised care plan and review",
+    description: "Complete after assessment. Record the person's choices and abilities; use separate task-specific risk assessments or clinical instructions where needed. Do not use this template instead of an individualised AxisCare care plan.",
+    regulations: "Regulations 9, 10, 11, 12, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Plan details and support", [
+        text("clientName", "Client name / reference", req), text("planVersionDate", "Plan version / date", req),
+        date("careStartDate", "Care start date"), text("leadReview", "Named lead / review date", req),
+        area("outcomes", "My agreed outcomes and what matters to me", req),
+        area("abilities", "My abilities and what I want to do independently", req),
+        area("morning", "Morning support: time window, duration, tasks, how to support me"),
+        area("midday", "Midday support: time window, duration, tasks, how to support me"),
+        area("evening", "Afternoon/evening support: time window, duration, tasks, how to support me"),
+        area("otherVisits", "Other visits / days / staffing or double-up requirements"),
+      ]),
+      section("Care instructions and agreement", [
+        area("instructions", "Medication, food, hydration, mobility and personal care instructions / references", req),
+        area("risks", "Risks, control measures, equipment and what staff must not do", req),
+        area("communication", "Communication, dignity, preferences and how to respond to refusal / distress", req),
+        area("escalation", "Escalation, missed visit, deterioration, emergencies and out-of-hours arrangements", req),
+        area("monitoring", "How outcomes will be monitored and when review is needed"),
+        area("involvement", "Client involvement, agreement, concerns or alternatives (including consent record)"),
+        sign("plannerSignature", "Care planner / typed signature", req), date("plannerDate", "Date", req),
+        sign("clientSignature", "Client / lawful representative typed signature (if appropriate)"), date("clientDate", "Date"),
+      ]),
+    ],
+  },
+  {
+    key: "legal_authority", code: "UH-CF-06", title: "Power of Attorney and legal authority verification",
+    description: "This form verifies existing authority; it does not create a Power of Attorney. Next of kin status alone gives no authority. A health and welfare LPA only operates for decisions the person lacks capacity to make. A registered property and financial affairs LPA may operate earlier if its terms allow and the person gives permission.",
+    regulations: "Mental Capacity Act 2005; Regulations 11, 17", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Representative and authority", [
+        text("clientName", "Client / donor name", req), date("dateOfBirth", "Date of birth"),
+        text("representativeName", "Representative / attorney name", req), text("relationship", "Relationship"),
+        area("representativeContact", "Representative address, phone and email"),
+        select("authorityType", "Authority type", { required: true, options: ["Health and welfare LPA", "Property and financial affairs LPA", "Both LPAs", "EPA", "Deputyship", "Other", "None"] }),
+        area("evidenceSeen", "Evidence seen: registered instrument, OPG view service, court order or other; date / reference", req),
+        area("scope", "Scope of authority, restrictions, conditions and any expiry or activation requirements", req),
+        area("otherAttorneys", "Other attorneys and appointment (jointly / jointly and severally / mixed); contact details"),
+        area("identityVerification", "Identity verification method and secure record location", { hint: "Do not record unnecessary ID numbers." }),
+        text("verifiedBy", "Verified by / role", req), date("verificationDate", "Verification date", req),
+        sign("verifierSignature", "Verifier / typed signature", req), date("verifierDate", "Date", req),
+      ]),
+      section("Decision-making and review", [
+        area("authorisedDecisions", "Specific decisions the representative is authorised to make; financial vs welfare", req),
+        area("clientCapacity", "Current client capacity for relevant decision(s); capacity assessment reference if needed"),
+        area("clientInvolvement", "Client involvement, wishes and permission where applicable"),
+        area("limitations", "Authority not established / limitations / outstanding evidence; escalation action"),
+        area("concerns", "Any disagreement, safeguarding concern or legal advice required"),
+        area("evidenceStored", "Where verified evidence is stored; review trigger / date"),
+        sign("managerSignature", "Registered Manager / typed signature", req), date("managerDate", "Date", req),
+        sign("representativeAck", "Representative / typed acknowledgement (optional)"), date("representativeDate", "Date"),
+      ], "", ["Do not accept a signature outside the verified scope of authority. Where the person lacks capacity and no authorised decision-maker exists, follow the Mental Capacity Act and record the appropriate best-interests process; seek advice if uncertain."]),
+    ],
+  },
+  {
+    key: "consent", code: "UH-CF-07", title: "Consent to care and support",
+    description: "Record how the agreed support was explained and the person's own decision. This is not blanket permission; staff must check consent during care.",
+    regulations: "Regulations 9, 10, 11; Mental Capacity Act 2005", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Consent discussion", [
+        text("clientName", "Client name / reference", req), date("dateDiscussed", "Date discussed", req),
+        area("carePlan", "Care plan reference / agreed services and limits", req),
+        area("explanation", "How care, benefits, risks and alternatives were explained; adjustments / interpreter", req),
+        area("choices", "Client's choices, preferences, refusals or restrictions"),
+        select("decision", "Consent decision", { required: true, options: ["Agreed", "Partly agreed", "Declined", "Other"] }),
+        area("howCommunicated", "Details of the decision and how it was communicated", req),
+        area("representative", "If representative signs: name, capacity, legal authority evidence and decision scope"),
+        area("mcaReference", "If consent cannot be obtained: decision-specific MCA / best-interests record reference"),
+      ]),
+      section("Signatures", [
+        sign("clientSignature", "Client / lawful representative typed signature (if appropriate)"), date("clientDate", "Date"),
+        sign("witnessSignature", "Staff witness / typed signature", req), date("witnessDate", "Date", req),
+        text("review", "Review date / trigger"), text("copyOffered", "Copy offered / method"),
+      ], "", ["I understand the agreed support, can ask questions, and may refuse or withdraw consent at any time. Staff must check consent during care. This record is not blanket permission or a waiver of rights. Where capacity is lacking, the relevant lawful decision process must be recorded."]),
+    ],
+  },
+  {
+    key: "information_sharing", code: "UH-CF-08", title: "Information sharing and family portal permissions",
+    description: "Record preferences for optional sharing. Necessary care, legal, regulatory or safeguarding disclosures may have another lawful basis; explain privacy rights and provide the current privacy notice. Never give shared portal logins.",
+    regulations: "UK GDPR; Data Protection Act 2018; Regulations 11, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Sharing preferences", [
+        text("clientName", "Client name / reference", req), date("date", "Date", req),
+        area("privacyNotice", "Privacy notice version, date and how supplied / explained", req),
+        area("person1", "Named person 1: name, relationship, verified contact details"),
+        area("person1Sharing", "Person 1: allowed information, frequency, contact method"),
+        select("person1Portal", "Person 1: AxisCare portal access", { options: ["Yes", "No"] }),
+        area("person2", "Named person 2: name, relationship, verified contact details"),
+        area("person2Sharing", "Person 2: allowed information, frequency, contact method"),
+        select("person2Portal", "Person 2: AxisCare portal access", { options: ["Yes", "No"] }),
+        area("restrictions", "Restrictions / people not to contact; emergency and professional sharing preferences"),
+        area("legalAuthority", "Legal authority where relevant; changes, expiry or review arrangements"),
+      ]),
+      section("Signatures", [
+        sign("clientSignature", "Client / lawful representative typed signature", req), date("clientDate", "Date", req),
+        sign("staffSignature", "Staff / typed signature", req), date("staffDate", "Date", req),
+      ], "", ["I understand I can change optional sharing permissions. Staff will record and action changes; they may still share necessary information lawfully for care, safety or legal duties."]),
+    ],
+  },
+  {
+    key: "financial_support", code: "UH-CF-09", title: "Financial support and shopping agreement",
+    description: "Unique Homecare does not permit staff to withdraw cash or obtain cashback for clients, or handle client cash. Where shopping is undertaken without the client, client-card use is contactless only, subject to the card issuer permitting the arrangement and an agreed spending limit. Staff must never request, record or use a PIN or circumvent payment limits.",
+    regulations: "Regulations 11, 13, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Agreement", [
+        text("clientName", "Client name / reference", req), date("agreementDate", "Agreement date", req),
+        select("arrangement", "Agreed arrangement", { required: true, options: ["Client pays", "Online order", "Approved carers card", "Company purchase and invoice", "Other approved non-cash method"] }),
+        text("arrangementDetails", "Arrangement details (if other)"),
+        text("maxPerTransaction", "Maximum per transaction (GBP)", req), text("maxWeekly", "Maximum weekly expenditure (GBP)", req),
+        area("authorisedItems", "Authorised items, retailers and limits; who approves changes / exceptional purchases", req),
+        area("cardPermission", "Card issuer permission / evidence or company expense arrangement", { hint: "Never record card numbers or PINs." }),
+        area("receipts", "Receipt, reconciliation and recording arrangements; how client / payer receives records", req),
+        area("declinedCard", "If card declines or requests PIN", { default: "Stop the transaction, contact the office and agree a safe alternative." }),
+        area("payer", "Authorised payer / representative and verified financial authority (if relevant)"),
+      ]),
+      section("Signatures", [
+        sign("clientSignature", "Client / authorised financial representative typed signature", req), date("clientDate", "Date", req),
+        sign("managerSignature", "Manager / typed signature", req), date("managerDate", "Date", req),
+        date("reviewDate", "Review date"), text("copySupplied", "Copy supplied / method"),
+      ], "", ["Permission may be withdrawn. Staff must record purchases, retain receipts and report discrepancies or safeguarding concerns promptly. This agreement does not override bank terms or grant legal authority."]),
+    ],
+  },
+  {
+    key: "home_access", code: "UH-CF-10", title: "Home access and key safe agreement",
+    description: "Only authorised staff may use the agreed access method for care and safety. Never record key safe codes on this form.",
+    regulations: "Regulations 11, 12, 13, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Access arrangements", [
+        text("clientName", "Client name / reference", req), date("date", "Date", req),
+        area("address", "Address where care is provided", req),
+        select("entryMethod", "Agreed method of entry", { required: true, options: ["Client answers", "Key safe", "Key held", "Other"] }),
+        text("entryDetails", "Entry method details (if other)"),
+        area("keySafe", "Key safe location and secure record reference", { hint: "Do not record the code on this form." }),
+        area("authorisedPeople", "Named authorised people / access times and restrictions"),
+        area("keyArrangements", "Key receipt, return and security arrangements; who changes codes"),
+        area("noResponse", "No response, refusal of entry or lost key procedure; emergency contact", req),
+        area("security", "Home security, alarms, pets and other access considerations"),
+      ]),
+      section("Signatures", [
+        sign("clientSignature", "Client / lawful representative typed signature", req), date("clientDate", "Date", req),
+        sign("staffSignature", "Staff / typed signature", req), date("staffDate", "Date", req),
+        date("reviewDate", "Review / key return date"), text("copyProvided", "Copy provided"),
+      ], "", ["Only authorised staff may use the agreed access method for care and safety. Do not share access credentials insecurely. Permission can be changed or withdrawn; agree alternative arrangements with the office."]),
+    ],
+  },
+  {
+    key: "risk_assessment", code: "UH-CF-11", title: "Home environment and individual risk assessment",
+    description: "Record relevant hazards, existing controls and follow-up. If risk is not adequately controlled, escalate before care starts. Complete separate assessments for complex activities.",
+    regulations: "Regulations 9, 12, 13, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Home environment", [
+        text("clientName", "Client name / reference", req), text("assessmentDateAssessor", "Assessment date / assessor", req),
+        area("areasAssessed", "Address / areas assessed and people involved", req),
+      ]),
+      section("Home safety checks", [
+        ...homeCheck("access", "Access, stairs, flooring, lighting and trip hazards"),
+        ...homeCheck("fire", "Fire safety, smoking, escape routes and alarms"),
+        ...homeCheck("utilities", "Electrical, heating, water and infection hazards"),
+        ...homeCheck("equipment", "Moving/handling equipment and maintenance"),
+        ...homeCheck("pets", "Pets, household risks and lone working"),
+        ...homeCheck("food", "Food hygiene, storage and waste disposal"),
+        ...homeCheck("emergency", "Emergency access and mobile signal"),
+        area("hazards", "Identified hazards, immediate controls and required action"),
+        area("preferences", "Client preferences, positive risk-taking and discussion of options"),
+        area("outstanding", "Outstanding action / owner / due date"),
+        sign("assessorSignature", "Assessor / typed signature", req), date("assessorDate", "Date", req),
+      ], "Record each check as Safe, Risk or N/A."),
+      ...[1, 2, 3].map((n) => section(`Individual risk ${n}`, [
+        text(`r${n}DateAssessor`, "Date / assessor"),
+        area(`r${n}Activity`, "Activity / hazard (e.g. falls, pressure, nutrition, mobility, medication)"),
+        area(`r${n}Harm`, "Who may be harmed, how, and evidence / previous incidents"),
+        area(`r${n}Controls`, "Current controls, equipment, skills and client preferences"),
+        text(`r${n}Initial`, "Initial likelihood / severity / level"), text(`r${n}Residual`, "Residual likelihood / severity / level"),
+        area(`r${n}Further`, "Further controls, named owner, target date and escalation triggers"),
+        area(`r${n}Involvement`, "Client involvement, consent / capacity and any disagreement"),
+        area(`r${n}Monitoring`, "Monitoring and review date; changes requiring reassessment"),
+      ], n === 1 ? "Record each significant risk separately. Leave unused risk sections blank." : "")),
+      section("Approval", [
+        sign("riskAssessorSignature", "Assessor / typed signature (individual risks)"), date("riskAssessorDate", "Date"),
+        sign("managerSignature", "Manager approval / typed signature", req), date("managerDate", "Date", req),
+      ]),
+    ],
+  },
+  {
+    key: "medication_assessment", code: "UH-CF-12", title: "Medication support assessment",
+    description: "Do not change medication, administer outside the agreed care plan or use this form as a prescription. Obtain up-to-date directions from the appropriate professional and escalate uncertainties.",
+    regulations: "Regulations 9, 11, 12, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Medication needs and support", [
+        text("clientName", "Client name / reference", req), text("dateAssessor", "Date / assessor", req),
+        area("professionals", "GP, pharmacy and relevant professionals / contact details", req),
+        area("allergies", "Allergies and adverse reactions; confirmation source", req),
+        area("medicinesList", "Current medicines list / MAR source and reconciliation date", { required: true, hint: "Attach or reference the current record; do not use this box as the prescription." }),
+        area("independent", "What client manages independently and preferences"),
+        select("supportLevel", "Agreed support level", { required: true, options: ["None", "Prompt", "Assist", "Administer", "Mixed - see details"] }),
+        area("supportDetails", "Responsibility for each task", req),
+        area("handling", "Who orders, collects, stores and disposes of medication; security and fridge if required", req),
+        area("specialist", "PRN, time-critical, controlled or specialist medicines: instructions / competency / escalation references"),
+        area("refusal", "Refusal, missed dose, error, changes or deterioration: reporting and professional advice", req),
+      ]),
+      section("Safety and authorisation", [
+        area("capacityConsent", "Capacity / consent and involvement; legal decision record where applicable"),
+        area("packaging", "Packaging, administration route, equipment and risks; specialist instructions"),
+        area("outsideResponsibility", "Any support outside Unique's responsibility and named responsible party"),
+        area("records", "MAR / records arrangements and staff training or competency verification", req),
+        area("actions", "Actions / referrals / restrictions before commencement"),
+        date("reviewDate", "Review date"),
+        select("managerDecision", "Manager decision", { required: true, options: ["Approved", "Deferred", "N/A"] }),
+        sign("assessorSignature", "Assessor / typed signature", req), date("assessorDate", "Date", req),
+        sign("managerSignature", "Manager / typed signature", req), date("managerDate", "Date", req),
+      ]),
+    ],
+  },
+  {
+    key: "emergency_plan", code: "UH-CF-13", title: "Emergency and continuity of care plan",
+    description: "Call 999 for immediate life-threatening emergencies; use the appropriate clinical or urgent-care pathway otherwise. DNACPR does not mean withholding other treatment or care. Follow the individual plan and seek professional advice.",
+    regulations: "Regulations 12, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Emergency and continuity plan", [
+        text("clientName", "Client name / reference", req), date("planDate", "Plan date", req),
+        area("addressAccess", "Care address and access arrangements", { required: true, hint: "Secure code reference only — never the code itself." }),
+        area("emergencyContacts", "Emergency contacts: names, roles, numbers and permitted contact arrangements", req),
+        area("professionals", "GP / community team / other providers / emergency contact arrangements"),
+        area("criticalVisits", "Critical visits, time-sensitive support, equipment and impact of a missed call", req),
+        area("noAnswer", "If no answer or missed / delayed visit: steps, escalation, alternative cover", req),
+        area("deterioration", "If deterioration, fall, emergency, hospital admission or discharge: action and handover", req),
+        area("advanceCare", "Advance care plan / DNACPR location, status and professional contacts if applicable"),
+        area("outOfHours", "Support outside Unique's operating hours (08:00-22:00); contingency provider / family agreement", req),
+        sign("signature", "Assessor / manager typed signature", req), date("signedDate", "Date", req),
+        date("reviewDate", "Review date"), text("sharedWith", "Shared with / date"),
+      ]),
+    ],
+  },
+  {
+    key: "quotation", code: "UH-CF-14", title: "Personalised care quotation",
+    description: "Final services and fees are set out in the signed care agreement. No unagreed additional charges. This quotation is not a commitment to commence care until suitability and capacity are confirmed.",
+    regulations: "CQC Registration Regulations 2009: Regulation 19", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Quotation", [
+        text("clientName", "Client name / reference", req), text("quoteDates", "Quote date / valid until", req),
+        area("addressStart", "Care address / proposed start date", req),
+        area("fundingPattern", "Funding / payer and agreed visit pattern; staffing per visit", req),
+        text("weekdayRate", "Weekday hourly rate (GBP)", req), text("weekendRate", "Weekend hourly rate (GBP)", req),
+        text("bankHolidayRate", "Bank holiday / enhanced rate (GBP)", req), text("minimumVisit", "Minimum visit duration"),
+        area("chargingRules", "Enhanced dates / charging rules and how travel / multiple staff are charged"),
+        text("weeklyHours", "Estimated weekly care hours", req), text("weeklyCost", "Estimated weekly care cost (GBP)", req),
+        area("additionalCharges", "Agreed additional charges, mileage rate, expenses or other fees"),
+        area("totalAssumptions", "Estimated total / assumptions and any excluded costs"),
+        area("outcome", "Client queries / changes / quotation outcome"),
+        sign("preparedBy", "Prepared by / typed signature", req), date("preparedDate", "Date", req),
+        sign("clientAck", "Client / payer acknowledgement (optional)"), date("clientAckDate", "Date"),
+      ], "", ["Monthly invoicing, seven-day payment terms and 72-hour visit cancellation arrangements are subject to the contract."]),
+    ],
+  },
+  {
+    key: "capacity_assessment", code: "UH-CF-15", title: "Mental capacity assessment - specific decision",
+    description: "Presume capacity. Take all practicable steps to support decision-making; an unwise decision alone is not incapacity. Assess a specific decision at the time it is needed, not global capacity.",
+    regulations: "Mental Capacity Act 2005; Regulations 9, 11, 17", version: 1, sharedWithCarers: false,
+    sections: [
+      section("The decision and support given", [
+        text("clientName", "Client name / reference", req), text("dateTimeAssessor", "Date / time / assessor", req),
+        area("decision", "Specific decision and why it is needed now; relevant options and consequences", req),
+        area("reason", "Reason to question capacity; relevant impairment/disturbance or evidence", req),
+        area("supportSteps", "Steps taken to support the person (time, setting, communication, interpreter, information)", req),
+        area("understand", "Understand: evidence of what the person understood or could not understand", req),
+        area("retain", "Retain: evidence of retaining relevant information long enough to decide", req),
+        area("weigh", "Use/weigh: evidence of ability to evaluate options and consequences", req),
+      ]),
+      section("Assessment conclusion", [
+        area("communicate", "Communicate: evidence of ability to convey a decision by any means", req),
+        area("causalLink", "Is any inability caused by an impairment/disturbance of mind or brain? Evidence and reasoning", req),
+        select("conclusion", "Conclusion on balance of probabilities", { required: true, options: ["Has capacity", "Lacks capacity", "Further assessment needed"] }),
+        area("conclusionReasons", "Reasons for the conclusion", req),
+        area("expressedChoice", "Client's expressed choice, involvement and disagreement"),
+        area("fluctuating", "Fluctuating capacity, timing, reassessment and further advice or advocacy needed"),
+        area("nextSteps", "Next steps and decision maker / best-interests reference if capacity lacking"),
+        sign("assessorSignature", "Assessor / typed signature", req), date("assessorDate", "Date", req),
+        text("reviewTrigger", "Review date / trigger"), text("managementReview", "Management review / date"),
+      ]),
+    ],
+  },
+  {
+    key: "best_interests", code: "UH-CF-16", title: "Best interests decision record",
+    description: "Use only after a decision-specific capacity assessment shows the person lacks capacity for this decision. Choose the least restrictive practicable option.",
+    regulations: "Mental Capacity Act 2005; Regulations 11, 17", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Best interests decision", [
+        text("clientName", "Client name / reference", req), text("dateDecisionMaker", "Date / decision maker", req),
+        area("decision", "Specific decision and reference to current capacity assessment", req),
+        area("options", "Options considered (including postponement, no action and less restrictive alternatives)", req),
+        area("wishes", "Person's current/past wishes, feelings, beliefs and values; involvement supported", req),
+        area("consulted", "Consulted persons, views, advocate / IMCA consideration where applicable", req),
+        area("legalAuthority", "Legal authority, advance decision / court order / attorney scope where relevant"),
+        area("outcome", "Decision, reasons, benefits/risks and why least restrictive practicable option", req),
+        area("safeguards", "Disagreement, safeguards, escalation and review arrangements"),
+        sign("decisionMakerSignature", "Decision maker / typed signature", req), date("decisionMakerDate", "Date", req),
+        text("reviewTrigger", "Review date / trigger"), text("managerReview", "Manager review / date"),
+      ]),
+    ],
+  },
+  {
+    key: "admission_checklist", code: "UH-CF-17", title: "New client admission and file checklist",
+    description: "Record Done / Pending / N/A and evidence or reference. A completed form is not evidence unless the underlying actions and records exist. Do not commence unsafe care. N/A must be justified where relevant.",
+    regulations: "Regulations 9, 11, 12, 13, 16, 17, 18, 20; CQC Registration Reg. 19", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Client", [text("clientName", "Client name / reference", req), date("proposedStart", "Proposed start date")]),
+      section("Enquiry and assessment", [
+        ...done("enquiry", "Initial enquiry and referral recorded"), ...done("suitability", "Suitability and manager acceptance"),
+        ...done("assessment", "Holistic assessment and About Me profile"), ...done("carePlan", "Personalised care plan and visit schedule"),
+        ...done("risk", "Relevant individual and environmental risk assessments"), ...done("medication", "Medication assessment / MAR if required"),
+        ...done("staffing", "Equipment / competence / staffing checks"),
+      ]),
+      section("Legal and finance", [
+        ...done("quotation", "Quotation and agreed fees"), ...done("agreement", "Signed care agreement and copy provided"),
+        ...done("consent", "Consent to care and ongoing consent process"), ...done("poa", "POA / legal authority verified where applicable"),
+        ...done("capacity", "Capacity / best interests records where applicable"), ...done("privacy", "Privacy notice and information-sharing preferences"),
+        ...done("shopping", "Financial shopping agreement where applicable"),
+        area("outstanding", "Outstanding items and escalation / owner / deadline"),
+      ]),
+      section("Safe start", [
+        date("startDate", "Start date"),
+        ...done("emergency", "Emergency and continuity plan agreed"), ...done("access", "Home access and key safe security arranged"),
+        ...done("transport", "Transport / outings risk and permission if relevant"), ...done("briefed", "Care team briefed; competencies checked"),
+        ...done("axiscare", "AxisCare client record, rota, care tasks and alerts live"), ...done("welcome", "Client welcome information and complaints route supplied"),
+        ...done("contactOffice", "Client / representative knows how to contact office"), ...done("initialReview", "Initial review arranged"),
+      ]),
+      section("Ongoing client record — when applicable", [
+        ...done("dailyNotes", "Daily notes, visit logs and MAR maintained", false), ...done("reviews", "Care reviews and changes / consent recorded", false),
+        ...done("incidents", "Incidents, safeguarding and complaints recorded", false), ...done("correspondence", "Professional correspondence and referrals", false),
+        ...done("transactions", "Financial transaction records and receipts", false), ...done("quality", "Quality checks, feedback and action follow-up", false),
+        ...done("discharge", "Discharge / transfer / closure documentation", false),
+      ]),
+      section("Admission decision", [
+        area("unresolved", "Unresolved conditions / risk decision and rationale"),
+        date("initialReviewDate", "Initial review date"),
+        select("decision", "Admission decision", { required: true, options: ["Approved", "Deferred", "Declined"] }),
+        sign("managerSignature", "Registered Manager / typed signature", req), date("managerDate", "Date", req),
+      ]),
+    ],
+  },
+  {
+    key: "care_review", code: "UH-CF-18", title: "Client care review and quality check",
+    description: "Review the person's care with them, record their views, progress and any agreed changes.",
+    regulations: "Regulations 9, 11, 12, 16, 17", version: 1, sharedWithCarers: false,
+    sections: [
+      section("Care review", [
+        text("clientName", "Client name / reference", req), text("reviewDateReviewer", "Review date / reviewer", req),
+        area("reviewType", "Review type / participants / how client was supported to take part", req),
+        area("clientViews", "Client's views of care; dignity, choice, reliability, staff relationships and satisfaction", req),
+        area("progress", "Progress against agreed outcomes and what matters to the person"),
+        area("changes", "Changes in needs, medication, risks, capacity, support network or funding"),
+        area("agreedChanges", "Agreed changes to care plan, staffing, visit duration / fees and consent"),
+        area("concerns", "Complaints, concerns or safeguarding issues raised and actions / references"),
+        area("actionPlan", "Action plan with owners, deadlines and communication to relevant team"),
+        date("nextReview", "Next review date", req), text("carePlanVersion", "Care plan version / update date"),
+        sign("reviewerSignature", "Reviewer / typed signature", req), date("reviewerDate", "Date", req),
+        sign("clientAck", "Client / lawful representative acknowledgement (optional)"), date("clientAckDate", "Date"),
+      ]),
+    ],
+  },
+  {
+    key: "transport", code: "UH-CF-19", title: "Transport and outings agreement",
+    description: "Each outing requires ongoing agreement and safe arrangements. Do not transport if the vehicle, equipment, transfer or insurance arrangements are unsuitable. Charges must be agreed in advance.",
+    regulations: "Regulations 9, 11, 12, 17", version: 1, sharedWithCarers: true,
+    sections: [
+      section("Agreement", [
+        text("clientName", "Client name / reference", req), date("date", "Date", req),
+        area("outings", "Preferred outings, destinations and agreed assistance", req),
+        area("mobility", "Mobility, transfer, wheelchair, seat belt and equipment requirements", req),
+        area("transport", "Agreed transport (staff car / taxi / other) and driver / vehicle suitability checks", req),
+        area("riskControls", "Risk controls, emergency arrangements and staff competencies", req),
+        text("mileageRate", "Agreed mileage rate (GBP/mile)"), text("expensesLimit", "Agreed additional expenses / limit (GBP)"),
+        area("approvals", "Who approves outings / charges; cancellation or changes"),
+        area("preferences", "Client preferences, restrictions and consent; legal authority if relevant"),
+        sign("clientSignature", "Client / lawful representative typed signature", req), date("clientDate", "Date", req),
+        sign("managerSignature", "Manager / typed signature", req), date("managerDate", "Date", req),
+        date("reviewDate", "Review date"), text("copySupplied", "Copy supplied"),
+      ]),
+    ],
+  },
+];
+
+export const clientFormTemplate = (key: string) => clientFormTemplates.find((t) => t.key === key);

@@ -1,0 +1,19 @@
+{
+  "name": "@workspace/api-zod",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:temporal-contract": "node --test --test-name-pattern='temporal format guard' test/generated-contract.test.ts",
+    "test:contract": "node --test test/generated-contract.test.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "yaml": "^2.9.0"
+  }
+}

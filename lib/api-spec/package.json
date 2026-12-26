@@ -1,0 +1,12 @@
+{
+  "name": "@workspace/api-spec",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "codegen:check": "node ./test/codegen-stability.mjs",
+    "codegen": "pnpm --filter @workspace/api-zod run test:temporal-contract && orval --config ./orval.config.ts && pnpm --filter @workspace/api-zod run test:contract && pnpm -w run typecheck:libs && pnpm --filter @workspace/api-server run typecheck"
+  },
+  "devDependencies": {
+    "orval": "^8.38.0"
+  }
+}

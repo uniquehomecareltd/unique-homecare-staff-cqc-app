@@ -1,0 +1,27 @@
+- [Staff-code sign-in](staff-code-sign-in.md) — staff identify themselves with manager-issued codes, then use the initial PIN flow.
+- [Staff leavers](staff-leavers.md) — archive departing staff reversibly; keep access removal separate from retention and permanent erasure.
+- [Staff health privacy](staff-health-privacy.md) — all managers may read individual health responses; other staff and AI evidence reviews must not.
+- [Online HR paperwork](online-hr-paperwork.md) — all staff paperwork needs fillable online forms, not just upload checklists or health questionnaires.
+- [Durable test identifiers](durable-test-identifiers.md) — generate temporary test IDs outside the durable callback sandbox.
+- [Readiness PDF text](readiness-pdf-text.md) — built-in PDF fonts need ASCII-safe list markers unless a supporting font is embedded.
+- [PDF parser API](pdf-parse-api.md) — pdf-parse v2 loads documents inside public extraction methods; its loader is private.
+- [Playwright preview runs](playwright-preview-runs.md) — authenticated browser setup needs an explicit HTTPS preview base URL and installed Chromium runtime libraries.
+- [Workspace validation scripts](workspace-validation-scripts.md) — cross-package TypeScript checks need the workspace loader and an async wrapper in eval mode.
+- [OpenAPI validator generation](openapi-validator-generation.md) — test date/date-time separately and cover unique arrays plus nullable integers during Zod codegen changes.
+- [Spot-check AI privacy](spot-check-ai-privacy.md) — monthly AI review is an aggregate learning aid, not an assessment of individual care or a CQC rating.
+- [Care-plan AI boundaries](care-plan-ai-boundaries.md) — a plan describes intended care, not performed care; confidential plan drafting needs separate explicit consent.
+- [Draft hydration safety](draft-hydration-safety.md) — saving must not let stale query data overwrite form values when dirty state clears.
+- [Account lock ordering](account-lock-order.md) — public credential changes and manager actions share a locking domain; test when actor and recipient are the same.
+- [Recovery limiter tradeoffs](recovery-limiter-tradeoffs.md) — favor shared database admission and fail-closed capacity over eviction of active budgets.
+- [Client care imports](client-care-imports.md) — historical drafts preserve source conflicts; never turn mixed care documents into unverified clinical instructions.
+- [Client revision safety](client-revision-safety.md) — restored history needs fresh review; baseline capture must not invent historical attribution.
+- [Database upgrade validation](database-upgrade-validation.md) — new managed-database schema upgrades use Publish; do not extend legacy startup DDL helpers.
+- [Partial spot checks](partial-spot-checks.md) — allow incomplete submissions without forced actions; missing answers never imply compliant care.
+- [Scanner cold starts](scanner-cold-starts.md) — small PDFs can time out loading signatures on autoscale; development success does not prove production readiness.
+- [Interrupted AI drafts](interrupted-ai-drafts.md) — preserve completed passes, but require explicit retry when an interrupted provider call has an unknown outcome.
+- [JSONB retry equality](jsonb-retry-equality.md) — compare submission fields semantically; PostgreSQL can reorder object keys and break raw JSON-string equality.
+- [Safeguarding access](safeguarding-access.md) — staff raise concerns; only managers read incidents/documents; never in AI reviews or shared storage readers.
+- [Client admission forms](client-admission-forms.md) — managers edit; carers read only completed care-guiding forms; contract, enquiry, suitability, POA manager-only.
+- [Portal email delivery](portal-email-delivery.md) — manager-approved previews, idempotent retries via delivery-id links; dev sends only to @resend.dev.
+- [Organisation form questions](org-form-questions.md) — append-only, versioned, preview-gated; drafts stay pinned until owner switches; health wording refused.
+- [Private staff document signing](staff-document-signing.md) — signatures acknowledge one explicitly assigned clean PDF version; they never verify an HR check.
