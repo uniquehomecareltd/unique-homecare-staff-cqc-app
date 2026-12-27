@@ -270,7 +270,10 @@ export default function StaffManagement() {
       toast({ title: (body as { error?: string }).error ?? "Failed to reset PIN", variant: "destructive" });
       return;
     }
-    toast({ title: `PIN reset to 0000 for ${name} — they'll be asked to set a new one on next login` });
+    const body = await res.json().catch(() => ({})) as { oneTimePin?: string };
+    toast({ title: body.oneTimePin
+      ? `One-time PIN for ${name}: ${body.oneTimePin}. They must change it on next sign-in.`
+      : `PIN reset for ${name}` });
     void queryClient.invalidateQueries({ queryKey: ["staff-list"] });
   }
 
@@ -439,7 +442,7 @@ export default function StaffManagement() {
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => void resetPin(s.id, displayName(s))}>
                               <KeyRound className="w-4 h-4 mr-2 text-amber-600" />
-                              Reset PIN to 0000
+                              Reset PIN
                             </DropdownMenuItem>
                           </>}
                           </>}

@@ -584,7 +584,8 @@ router.get("/client-profiles/:id/source-documents/:documentId/download", async (
     .where(and(eq(clientSourceDocumentsTable.id, req.params.documentId), eq(clientSourceDocumentsTable.clientId, req.params.id)));
   if (!row) { res.status(404).json({ error: "Source document not found." }); return; }
   res.setHeader("Cache-Control", "private, no-store");
-  if (row.doc.scanStatus !== "clean") {
+  const managerView = req.user?.role === "admin" && ["unscanned", "pending"].includes(row.doc.scanStatus);
+  if (row.doc.scanStatus !== "clean" && !managerView) {
     res.status(423).json({ error: "This PDF is quarantined. Download is only available after a clean malware scan.", scanStatus: row.doc.scanStatus });
     return;
   }

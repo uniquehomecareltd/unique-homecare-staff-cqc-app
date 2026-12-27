@@ -1,16 +1,21 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
 
 function migrationsDir(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(process.cwd(), "lib/db/migrations"),
     path.resolve(process.cwd(), "../lib/db/migrations"),
     path.resolve(process.cwd(), "../../lib/db/migrations"),
+    path.resolve(here, "../../../lib/db/migrations"),
+    path.resolve(here, "../../../../lib/db/migrations"),
   ];
-  return candidates[0];
+  return candidates.find((dir) => existsSync(path.join(dir, "000_baseline.sql"))) ?? candidates[0];
 }
 
 async function usersTableExists(): Promise<boolean> {
@@ -89,6 +94,66 @@ export async function bootstrapSchema(): Promise<{ importedExisting: boolean }> 
       metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
       bytes bytea NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_state (
+      id integer PRIMARY KEY,
+      rows_locked boolean NOT NULL DEFAULT false,
+      files_locked boolean NOT NULL DEFAULT false,
+      rows_locked_at timestamptz,
+      files_locked_at timestamptz
+    )
+  `);
+  await pool.query(`
+    INSERT INTO replit_import_state (id) VALUES (1)
+    ON CONFLICT (id) DO NOTHING
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_log (
+      id serial PRIMARY KEY,
+      called_at timestamptz NOT NULL DEFAULT now(),
+      mode text NOT NULL,
+      counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status integer NOT NULL,
+      ip text
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_token_windows (
+      key varchar(64) PRIMARY KEY,
+      count integer NOT NULL,
+      expires_at timestamptz NOT NULL
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_ui_state (
+      sid text PRIMARY KEY,
+      token_ok boolean NOT NULL DEFAULT false,
+      dry_run_sha256 text,
+      last_result text,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_chunks (
+      upload_id text NOT NULL,
+      chunk_index integer NOT NULL,
+      sid text NOT NULL,
+      kind text NOT NULL,
+      total integer NOT NULL,
+      expected_size integer NOT NULL,
+      expected_sha256 text NOT NULL,
+      bytes bytea NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (upload_id, chunk_index)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_uploads (
+      upload_id text PRIMARY KEY,
+      sid text NOT NULL,
+      completed_at timestamptz NOT NULL DEFAULT now()
     )
   `);
   await ensureRuntimeSecrets();

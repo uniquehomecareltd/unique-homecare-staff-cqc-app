@@ -3,6 +3,12 @@
   "buildCommand": "pnpm run build",
   "outputDirectory": "public",
   "framework": null,
+  "headers": [
+    { "source": "/index.html", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/owner-bootstrap", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/admin/import-replit", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/((?!assets/).*)", "destination": "/index.html" }

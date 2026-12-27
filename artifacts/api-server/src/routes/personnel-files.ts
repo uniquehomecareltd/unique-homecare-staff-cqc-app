@@ -60,7 +60,8 @@ router.get("/personnel-files/:id/download", portalHandler(async (req, res) => {
     if (!doc) throw new PortalError(404, "Document not found.");
     const { item } = await itemFor(tx, p, doc.itemId);
     if (item.archived && !p.manager) throw new PortalError(404, "Document not found.");
-    if (doc.status !== "clean" || !doc.generation) throw new PortalError(423, "This document has not passed its malware scan.");
+    const managerUnscanned = p.manager && doc.status === "unscanned" && doc.generation;
+    if ((doc.status !== "clean" && !managerUnscanned) || !doc.generation) throw new PortalError(423, "This document has not passed its malware scan.");
     return doc;
   });
   const read = await personnelFileStore.read(id, doc.size, doc.generation!);
@@ -68,7 +69,8 @@ router.get("/personnel-files/:id/download", portalHandler(async (req, res) => {
   await personnelTransaction(req, async (tx, p) => {
     const [current] = await tx.select().from(documents).where(eq(documents.id, id));
     const { item } = await itemFor(tx, p, doc.itemId);
-    if ((item.archived && !p.manager) || current.status !== "clean" || current.generation !== read.generation)
+    const managerUnscanned = p.manager && current.status === "unscanned";
+    if ((item.archived && !p.manager) || (current.status !== "clean" && !managerUnscanned) || current.generation !== read.generation)
       throw new PortalError(423, "This document is no longer available.");
   });
   res.setHeader("Content-Type", doc.contentType);

@@ -42,6 +42,9 @@ import {
 import { managerOnly, managerTransaction } from "../middlewares/managerOnly";
 import { sendPinRecoveryEmail } from "../lib/recovery-email";
 import { recoveryRequestAllowed, RECOVERY_REQUEST_WINDOW_MS } from "../lib/recovery-request-limiter";
+import { clearFailedLogins, loginAttemptAllowed, recordFailedLogin } from "../lib/login-attempt-limiter";
+import { createOneTimePin } from "../lib/oneTimePin";
+import { createOwnerManager, ownerBootstrapSecret } from "../lib/ownerBootstrap";
 
 const router: IRouter = Router();
 const STAFF_CODE_PATTERN = /^[A-Z0-9-]{3,20}$/;
@@ -99,24 +102,56 @@ function userToAuthUser(user: typeof usersTable.$inferSelect) {
 
 // GET /api/auth/needs-setup — returns true if no admin account exists yet
 router.get("/auth/needs-setup", async (_req: Request, res: Response) => {
-  const existing = await db.select().from(usersTable).limit(1);
-  res.json({ needsSetup: existing.length === 0 });
+  res.json({ needsSetup: false });
 });
 
 // GET /api/auth/user — return current session user
 router.get("/auth/user", async (req: Request, res: Response) => {
-  const [current] = req.user
-    ? await db.select().from(usersTable).where(eq(usersTable.id, req.user.id))
-    : [undefined];
-  res.json(
-    GetCurrentAuthUserResponse.parse({
-      user: current ? userToAuthUser(current) : null,
-    }),
-  );
+  try {
+    const [current] = req.user
+      ? await db.select().from(usersTable).where(eq(usersTable.id, req.user.id))
+      : [undefined];
+    res.json(
+      GetCurrentAuthUserResponse.parse({
+        user: current ? userToAuthUser(current) : null,
+      }),
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    req.log?.error({ err: error }, "Could not read the current user");
+    res.status(500).json({ error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240), stage: "auth-user" });
+  }
 });
+
+function requestTimedOut(res: Response): boolean {
+  return res.headersSent;
+}
+
+function armRequestTimeout(res: Response, stage: string): () => void {
+  const timer = setTimeout(() => {
+    if (!res.headersSent) {
+      res.status(504).json({ error: "The server took too long to answer. Try again.", stage });
+    }
+  }, 15_000);
+  return () => clearTimeout(timer);
+}
 
 // POST /api/auth/login — staff code + PIN login
 router.post("/auth/login", async (req: Request, res: Response) => {
+  const clearTimeoutForRequest = armRequestTimeout(res, "login");
+  try {
+    await handleLogin(req, res);
+  } catch (error) {
+    if (!requestTimedOut(res)) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      res.status(500).json({ error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240), stage: "login" });
+    }
+  } finally {
+    clearTimeoutForRequest();
+  }
+});
+
+async function handleLogin(req: Request, res: Response): Promise<void> {
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Staff code and PIN are required." });
@@ -124,38 +159,39 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   }
 
   const { staffCode, password } = parsed.data;
+  const normalizedCode = normalizeStaffCode(staffCode);
+  const attemptIp = req.ip ?? "unknown";
+  if (!await loginAttemptAllowed(attemptIp, normalizedCode)) {
+    res.status(429).json({ error: "Too many sign-in attempts. Please wait 15 minutes and try again." });
+    return;
+  }
   const [user] = await db
     .select()
     .from(usersTable)
-    .where(ilike(usersTable.staffCode, normalizeStaffCode(staffCode)));
+    .where(ilike(usersTable.staffCode, normalizedCode));
 
   if (!user || user.archivedAt || !user.passwordHash) {
+    await recordFailedLogin(attemptIp, normalizedCode);
     res.status(401).json({ error: "Invalid staff code or PIN." });
     return;
   }
 
-  let valid = await verifyPassword(password, user.passwordHash);
-  // Older accounts may have been marked for first-login PIN setup before
-  // their password hash was migrated. Keep the documented temporary PIN
-  // usable for those accounts and let the forced setup screen replace it.
-  if (!valid && password === "0000" && user.forcePasswordChange === "true") {
-    const temporaryHash = await hashPassword("0000");
-    await db.update(usersTable)
-      .set({ passwordHash: temporaryHash })
-      .where(eq(usersTable.id, user.id));
-    valid = true;
-  }
+  const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
+    await recordFailedLogin(attemptIp, normalizedCode);
     res.status(401).json({ error: "Invalid staff code or PIN." });
     return;
   }
+  await clearFailedLogins(attemptIp, normalizedCode);
 
   const sessionData: SessionData = { user: userToAuthUser(user) };
   const sid = await createSession(sessionData);
   setSessionCookie(res, sid);
   const mustChangePIN = user.forcePasswordChange === "true";
-  res.json({ ...LoginResponse.parse({ user: userToAuthUser(user) }), mustChangePIN });
-});
+  if (!res.headersSent) {
+    res.json({ ...LoginResponse.parse({ user: userToAuthUser(user) }), mustChangePIN });
+  }
+}
 
 // POST /api/auth/change-pin — authenticated, change own PIN
 router.post("/auth/change-pin", async (req: Request, res: Response) => {
@@ -179,14 +215,15 @@ router.post("/auth/change-pin", async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// POST /api/auth/staff/:id/reset-pin — admin resets a staff member's PIN to 0000
+// POST /api/auth/staff/:id/reset-pin — admin issues a one-time PIN shown only in this response
 router.post("/auth/staff/:id/reset-pin", managerOnly, async (req: Request, res: Response): Promise<void> => {
   const id = singleRouteParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: "A staff member ID is required." });
     return;
   }
-  const passwordHash = await hashPassword("0000");
+  const oneTimePin = createOneTimePin();
+  const passwordHash = await hashPassword(oneTimePin);
   const result = await managerTransaction(req, res, async (tx) => {
     const [updated] = await tx.update(usersTable)
       .set({ passwordHash, forcePasswordChange: "true" })
@@ -200,8 +237,8 @@ router.post("/auth/staff/:id/reset-pin", managerOnly, async (req: Request, res: 
     res.status(404).json({ error: "Staff member not found." });
     return;
   }
-  req.log.info({ targetUserId: id }, "Staff PIN reset to 0000 by admin");
-  res.json({ success: true });
+  req.log.info({ targetUserId: id }, "Staff one-time PIN issued by admin");
+  res.json({ success: true, oneTimePin });
 });
 
 // POST /api/auth/forgot-password — email a short-lived recovery link without revealing account existence
@@ -357,42 +394,48 @@ router.post("/auth/logout", async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// POST /api/auth/setup — create the first admin user (only works when no users exist)
-router.post("/auth/setup", async (req: Request, res: Response) => {
-  const parsed = SetupAdminBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Name, email, and password are required." });
-    return;
+// GET /api/auth/owner-bootstrap — says whether the one-time owner form can run. Never returns the secret or a PIN.
+router.get("/auth/owner-bootstrap", async (_req: Request, res: Response) => {
+  res.json({ available: ownerBootstrapSecret().length > 0 });
+});
+
+// POST /api/auth/owner-bootstrap — create Michelle's manager account once, only with the owner secret.
+router.post("/auth/owner-bootstrap", async (req: Request, res: Response) => {
+  const clearTimeoutForRequest = armRequestTimeout(res, "owner-bootstrap");
+  const secret = typeof req.body?.secret === "string" ? req.body.secret : "";
+  const attemptIp = req.ip ?? "unknown";
+  try {
+    const { ensureLoginAttemptTable } = await import("../lib/login-attempt-limiter");
+    await ensureLoginAttemptTable();
+    if (!await loginAttemptAllowed(attemptIp, "OWNER-BOOTSTRAP")) {
+      res.status(429).json({ error: "Too many bootstrap attempts. Please wait 15 minutes and try again." });
+      return;
+    }
+    const result = await createOwnerManager(secret);
+    if (!result.ok) {
+      await recordFailedLogin(attemptIp, "OWNER-BOOTSTRAP");
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    await clearFailedLogins(attemptIp, "OWNER-BOOTSTRAP");
+    if (!res.headersSent) {
+      res.json({ staffCode: result.staffCode, oneTimePin: result.oneTimePin, mustChangePIN: true, claimed: result.claimed });
+    }
+  } catch (error) {
+    req.log.error({ err: error }, "Owner bootstrap failed");
+    if (!res.headersSent) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      const safe = reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240);
+      res.status(500).json({ error: `Owner bootstrap failed: ${safe}`, stage: "owner-bootstrap" });
+    }
+  } finally {
+    clearTimeoutForRequest();
   }
+});
 
-  const existing = await db.select().from(usersTable).limit(1);
-  if (existing.length > 0) {
-    res.status(403).json({ error: "Setup already completed." });
-    return;
-  }
-
-  const { name, email, password } = parsed.data;
-  const [first, ...rest] = name.trim().split(" ");
-  const firstName = first ?? name.trim();
-  const lastName = rest.join(" ") || null;
-
-  const passwordHash = await hashPassword(password);
-  const [user] = await db
-    .insert(usersTable)
-    .values({
-      email: email.toLowerCase().trim(),
-      staffCode: await getNextStaffCode(),
-      firstName,
-      lastName,
-      passwordHash,
-      role: "admin",
-    })
-    .returning();
-
-  const sessionData: SessionData = { user: userToAuthUser(user) };
-  const sid = await createSession(sessionData);
-  setSessionCookie(res, sid);
-  res.json(LoginResponse.parse({ user: userToAuthUser(user) }));
+// POST /api/auth/setup — disabled. The first manager is not created from a public form.
+router.post("/auth/setup", async (_req: Request, res: Response) => {
+  res.status(403).json({ error: "First-admin setup is closed." });
 });
 
 // POST /api/auth/invite — admin sends an invite (creates a link)

@@ -28,28 +28,32 @@ export async function authMiddleware(
     return this.user != null;
   } as Request["isAuthenticated"];
 
-  const sid = getSessionId(req);
-  if (!sid) {
-    next();
-    return;
-  }
+  try {
+    const sid = getSessionId(req);
+    if (!sid) {
+      next();
+      return;
+    }
 
-  const session = await getSession(sid);
-  if (!session?.user?.id) {
-    await clearSession(res, sid);
-    next();
-    return;
-  }
+    const session = await getSession(sid);
+    if (!session?.user?.id) {
+      await clearSession(res, sid);
+      next();
+      return;
+    }
 
-  // Always check live account status: even a concurrent login cannot retain
-  // access after a manager archives the account.
-  const [account] = await db.select({ archivedAt: usersTable.archivedAt }).from(usersTable)
-    .where(eq(usersTable.id, session.user.id));
-  if (!account || account.archivedAt) {
-    await clearSession(res, sid);
+    // Always check live account status: even a concurrent login cannot retain
+    // access after a manager archives the account.
+    const [account] = await db.select({ archivedAt: usersTable.archivedAt }).from(usersTable)
+      .where(eq(usersTable.id, session.user.id));
+    if (!account || account.archivedAt) {
+      await clearSession(res, sid);
+      next();
+      return;
+    }
+    req.user = session.user;
     next();
-    return;
+  } catch (error) {
+    next(error);
   }
-  req.user = session.user;
-  next();
 }

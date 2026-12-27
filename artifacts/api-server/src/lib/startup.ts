@@ -1,11 +1,14 @@
 import bcrypt from "bcryptjs";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
 import { appDataSeedsTable, domainsTable, kloeQuestionsTable, kloesTable, questionnairesTable, questionnaireAnswersTable, responsiveCareTable, staffInvitesTable, usersTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { CQC_QUESTIONS } from "./cqcSeedData";
 import { CQC_DOMAINS, CQC_KLOES } from "./kloeSeedData";
 import { logger } from "./logger";
 import { bootstrapSchema } from "./schemaBootstrap";
+import { ensureLoginAttemptTable } from "./login-attempt-limiter";
+import { ensureImportGuardTables } from "./replitImportGuard";
+import { noteOwnerBootstrapState } from "./ownerBootstrap";
 import { restoreStoredObjectsFromDatabase } from "./localObjectStore";
 import { retrySourceCleanup } from "./clientSourceDocuments";
 import { migrateClientProfileShares } from "./clientProfileShareMigration";
@@ -52,6 +55,9 @@ const SEED_STAFF = [
 
 export async function runStartupTasks(): Promise<void> {
   const { importedExisting } = await bootstrapSchema();
+  await ensureLoginAttemptTable();
+  await ensureImportGuardTables();
+  await pool.query("DELETE FROM replit_import_chunks");
   const restored = await restoreStoredObjectsFromDatabase();
   if (restored > 0) logger.info({ restored }, "Restored uploaded files from PostgreSQL");
   await migrateCareClientArchiveColumns();
@@ -81,6 +87,8 @@ export async function runStartupTasks(): Promise<void> {
     )
   `);
   await migrateCarePlanScanColumns();
+  await db.execute(sql`ALTER TABLE care_client_plans DROP CONSTRAINT IF EXISTS care_plan_malware_status_check`);
+  await db.execute(sql`ALTER TABLE care_client_plans ADD CONSTRAINT care_plan_malware_status_check CHECK (malware_status in ('pending', 'clean', 'rejected', 'error', 'unscanned'))`);
   await migrateCarePlanPreviews();
   await db.execute(sql`CREATE INDEX IF NOT EXISTS care_plan_client_idx ON care_client_plans(client_id)`);
   // Additive and idempotent: existing installations may predate source originals.
@@ -125,22 +133,20 @@ export async function runStartupTasks(): Promise<void> {
     await seedDomainsAndKloesIfEmpty();
     await seedKloeQuestionsIfEmpty();
     if (!importedExisting) {
-      await seedStaffMembers();
       await seedResponsiveCareExamples();
       await ensureStaffCodes();
-      await migrateToPinAuth();
     } else {
       const [{ count }] = await db.select({ count: sql<number>`COUNT(*)::int` }).from(usersTable);
       if (count === 0) {
-        await seedStaffMembers();
-        await ensureStaffCodes();
-        await migrateToPinAuth();
+        logger.info("No staff accounts yet — skipping default PIN seed");
       } else {
         logger.info({ count }, "Existing users found — skipping staff seed and PIN reset");
         await seedResponsiveCareExamples();
         await ensureStaffCodes();
       }
     }
+    await requireBaselineManagerPinChange();
+    await noteOwnerBootstrapState();
   } catch (err) {
     logger.error({ err }, "Startup tasks failed");
   }
@@ -331,6 +337,18 @@ async function seedKloeQuestionsIfEmpty(): Promise<void> {
   }
 
   logger.info({ inserted }, "CQC questions seeded successfully");
+}
+
+async function requireBaselineManagerPinChange(): Promise<void> {
+  const updated = await db.update(usersTable)
+    .set({ forcePasswordChange: "true" })
+    .where(and(
+      eq(usersTable.email, "michelle.thompson@unique-homecare.co.uk"),
+      eq(usersTable.staffCode, "UH-001"),
+      eq(usersTable.role, "admin"),
+    ))
+    .returning({ id: usersTable.id });
+  if (updated.length > 0) logger.info("Baseline manager must change PIN on next sign-in");
 }
 
 async function seedStaffMembers(): Promise<void> {

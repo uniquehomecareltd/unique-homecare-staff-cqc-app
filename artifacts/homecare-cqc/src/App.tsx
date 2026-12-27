@@ -38,6 +38,7 @@ import Clients from "@/pages/Clients";
 import CareClients from "@/pages/CareClients";
 import ClientDetail from "@/pages/ClientDetail";
 import ForgotPin from "@/pages/ForgotPin";
+import OwnerBootstrap from "@/pages/OwnerBootstrap";
 import ResetPin from "@/pages/ResetPin";
 import { useAuth } from "@workspace/auth-web";
 import logo from "/unique-homecare-logo.png";
@@ -56,6 +57,7 @@ import ActionTracker from "@/pages/ActionTracker";
 import RecruitmentApply from "@/pages/RecruitmentApply";
 import RecruitmentReference from "@/pages/RecruitmentReference";
 import PrivacyPolicy from "@/pages/PrivacyPolicy"; // KLO93PRIVACY
+import ImportReplit from "@/pages/ImportReplit";
 
 const queryClient = new QueryClient();
 
@@ -147,25 +149,41 @@ function LoginScreen({ refetch }: { refetch: () => void }) {
     e.preventDefault();
     setError("");
     setSubmitting(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         credentials: "include",
+        redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ staffCode, password: pin }),
+        signal: controller.signal,
       });
-      if (res.status === 403) { setNeedsSetup(true); return; }
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setError((body as { error?: string }).error ?? "Invalid staff code or PIN.");
+      if (res.type === "opaqueredirect" || res.status === 0 || (res.status === 401 && res.headers.get("content-type")?.includes("text/html"))) {
+        setError("Grok Bot sign-in expired. Sign in again, then retry.");
         return;
       }
-      const body = await res.json() as { mustChangePIN?: boolean };
+      if (res.status === 403) { setNeedsSetup(true); return; }
+      const raw = await res.text();
+      let body: { error?: string; mustChangePIN?: boolean } = {};
+      try { body = JSON.parse(raw) as typeof body; } catch { body = {}; }
+      if (res.status === 401 && body.error === "sign_in_required") {
+        setError("Grok Bot sign-in expired. Sign in again, then retry.");
+        return;
+      }
+      if (!res.ok) {
+        setError(body.error ?? `Sign-in failed (HTTP ${res.status}). ${raw.trim().slice(0, 180) || "No reason returned."}`);
+        return;
+      }
       if (body.mustChangePIN) { setMustChangePIN(true); return; }
       refetch();
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (error) {
+      setError(error instanceof DOMException && error.name === "AbortError"
+        ? "Sign-in did not answer within 15 seconds. Check the connection and try again."
+        : "Network error. Please try again.");
     } finally {
+      window.clearTimeout(timer);
       setSubmitting(false);
     }
   }
@@ -216,7 +234,7 @@ function LoginScreen({ refetch }: { refetch: () => void }) {
           </Button>
         </form>
         <p className="text-xs text-muted-foreground text-center">
-          New here? Use the staff code from your manager with PIN 0000, then create your own PIN.
+          New here? Use the staff code and one-time PIN from your manager, then create your own PIN.
         </p>
         <p className="text-xs text-muted-foreground text-center">
           Forgotten your PIN or staff code? Staff should ask their manager for help. Managers can use their own staff code or contact the service administrator.
@@ -277,6 +295,7 @@ function Router() {
       <Route path="/recruitment/apply" component={RecruitmentApply} />
       <Route path="/recruitment/reference" component={RecruitmentReference} />
       <Route path="/forgot-pin" component={ForgotPin} />
+      <Route path="/owner-bootstrap" component={OwnerBootstrap} />
       <Route path="/reset-pin/:token" component={ResetPin} />
 
       {/* All other routes require login */}
@@ -318,6 +337,8 @@ function Router() {
               {user?.role === "admin" && <Route path="/expiry-radar" component={ExpiryRadar} />}
               {user?.role === "admin" && <Route path="/evidence-binder" component={EvidenceBinder} />}
               {user?.role === "admin" && <Route path="/action-tracker" component={ActionTracker} />}
+              <Route path="/admin/import-replit" component={user?.role === "admin" ? ImportReplit : ManagerOnlyNotice} />
+              <Route path="/admin/import" component={user?.role === "admin" ? ImportReplit : ManagerOnlyNotice} />
               <Route component={NotFound} />
             </Switch>
           </AppLayout>

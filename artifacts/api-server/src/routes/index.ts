@@ -36,6 +36,7 @@ import portalEmailRouter from "./portal-email";
 import dataReviewRouter from "./data-review";
 import managerReadinessRouter from "./manager-readiness";
 import klo93FeaturesRouter from "./klo93-features"; // KLO93
+import replitImportRouter from "./replit-import";
 
 const router: IRouter = Router();
 
@@ -45,6 +46,7 @@ router.use(healthRouter);
 // Auth routes — setup, login, logout, invite verification are public;
 // invite creation and staff list are protected inside the handler itself.
 router.use(authRouter);
+router.use(replitImportRouter);
 // These narrowly named routes authenticate staff or their own scoped applicant/
 // referee token; no applicant is admitted as a normal staff session.
 router.use(personnelRouter);

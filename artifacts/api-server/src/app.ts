@@ -11,6 +11,7 @@ import { logger } from "./lib/logger";
 import { privacyPolicyHtml } from "./privacyPolicyHtml"; // KLO93PRIVACY
 import { consumeDirectUpload } from "./lib/localObjectStore";
 import { objectStorageClient } from "./lib/objectStorage";
+import { registerImportPage } from "./routes/replit-import-page";
 
 const app: Express = express();
 
@@ -74,6 +75,17 @@ app.put(
     }
   },
 );
+app.use("/api/admin/import-replit", (req, res, next) => {
+  if (req.method === "POST" && (req.path === "/file" || req.path === "/file/")) {
+    express.raw({ type: "*/*", limit: "32mb" })(req, res, next);
+    return;
+  }
+  if (req.method === "POST") {
+    express.json({ limit: "32mb" })(req, res, next);
+    return;
+  }
+  next();
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -83,6 +95,8 @@ app.get(["/privacy", "/privacy/"], (_req: Request, res: Response) => {
 });
 
 app.use(authMiddleware);
+
+registerImportPage(app);
 
 app.use("/api", router);
 
@@ -99,8 +113,14 @@ function frontendDistDir(): string | null {
 
 const publicDir = frontendDistDir();
 if (publicDir) {
-  app.use(express.static(publicDir, { index: false, fallthrough: true }));
-  app.get(/^(?!\/api\/).*/, (req: Request, res: Response, next: NextFunction) => {
+  app.use(express.static(publicDir, {
+    index: false,
+    fallthrough: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-store");
+    },
+  }));
+  app.get(/^(?!\/api\/|\/admin\/import-replit).*/, (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
       next();
       return;
@@ -108,6 +128,19 @@ if (publicDir) {
     res.sendFile(path.join(publicDir, "index.html"));
   });
 }
+app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  const reason = error instanceof Error ? error.message : "unknown error";
+  const stage = req.path.startsWith("/api/") ? "request" : "page";
+  res.status(500).json({
+    error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240),
+    stage,
+  });
+});
+
 // Do not log or echo parser/database errors for sensitive client requests.
 app.use(/^\/api\/(?:clients|client-profiles|staff-portal|recruitment-access|personnel-files)(?:\/|$)/, (error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const status = typeof error === "object" && error !== null && "status" in error &&
