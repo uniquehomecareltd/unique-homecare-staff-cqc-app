@@ -47,6 +47,27 @@ export async function ensureImportGuardTables(): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_chunks (
+      upload_id text NOT NULL,
+      chunk_index integer NOT NULL,
+      sid text NOT NULL,
+      kind text NOT NULL,
+      total integer NOT NULL,
+      expected_size integer NOT NULL,
+      expected_sha256 text NOT NULL,
+      bytes bytea NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (upload_id, chunk_index)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_uploads (
+      upload_id text PRIMARY KEY,
+      sid text NOT NULL,
+      completed_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
 }
 
 function tokenAttemptKey(ip: string): string {

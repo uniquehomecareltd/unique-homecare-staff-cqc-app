@@ -19,6 +19,8 @@ const SKIP_TABLES = new Set([
   "replit_import_log",
   "replit_import_token_windows",
   "replit_import_ui_state",
+  "replit_import_chunks",
+  "replit_import_uploads",
 ]);
 
 export const IMPORT_EXPIRES_AT = "2027-01-03T23:59:59.000Z";

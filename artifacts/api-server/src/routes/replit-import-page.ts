@@ -20,6 +20,12 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 32 * 1024 * 1024, files: 2 },
 });
+const chunkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024, files: 1 },
+});
+const CHUNK_BYTES = 3 * 1024 * 1024;
+const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type UiState = {
   tokenOk: boolean;
@@ -274,6 +280,119 @@ function uploadedFile(req: Request, field: string): Express.Multer.File | undefi
   return files?.[field]?.[0] ?? (req.file?.fieldname === field ? req.file : undefined);
 }
 
+async function withLongQuery<T>(work: (query: typeof pool.query) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("SET statement_timeout = 60000");
+    const query = client.query.bind(client) as typeof pool.query;
+    return await work(query);
+  } finally {
+    client.release();
+  }
+}
+
+async function processDataFile(sid: string, bytes: Buffer, dryRun: boolean, ip: string): Promise<number> {
+  const mode: ImportMode = dryRun ? "dry-run" : "import";
+  if (bytes.length > 32 * 1024 * 1024) {
+    await saveUiState(sid, { lastResult: "Data file is larger than 32 MB." });
+    return 400;
+  }
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const state = await loadUiState(sid);
+  if (!dryRun) {
+    const locks = await importLockState();
+    if (locks.rowsLocked) {
+      await logImportCall({ mode, counts: {}, status: 410, ip });
+      await saveUiState(sid, { lastResult: "Row import is locked." });
+      return 410;
+    }
+    if (!state.dryRunSha256 || state.dryRunSha256 !== hash) {
+      await saveUiState(sid, { lastResult: "Import for real needs a clean dry run of this same file first." });
+      return 400;
+    }
+  }
+  try {
+    const payload = JSON.parse(bytes.toString("utf8")) as { tables?: Record<string, Record<string, unknown>[]> };
+    const result = await importReplitTables({ tables: payload.tables, dryRun });
+    const failed = !dryRunClean(result);
+    const status = failed && !dryRun ? 400 : 200;
+    if (dryRun) {
+      await saveUiState(sid, {
+        dryRunSha256: failed ? null : hash,
+        lastResult: formatImportResult(result),
+      });
+    } else if (status === 200) {
+      await lockRowImport();
+      await saveUiState(sid, { lastResult: formatImportResult(result) });
+    } else {
+      await saveUiState(sid, { lastResult: formatImportResult(result) });
+    }
+    await logImportCall({
+      mode,
+      counts: { dryRun, fileSha256: hash, tables: Object.keys(result.tables).length },
+      status,
+      ip,
+    });
+    return status;
+  } catch (error) {
+    await logImportCall({ mode, counts: {}, status: 400, ip });
+    await saveUiState(sid, { dryRunSha256: dryRun ? null : state.dryRunSha256, lastResult: error instanceof Error ? error.message : "Import failed." });
+    return 400;
+  }
+}
+
+async function processZipFile(sid: string, bytes: Buffer, ip: string): Promise<number> {
+  const locks = await importLockState();
+  if (locks.filesLocked) {
+    await logImportCall({ mode: "zip", counts: {}, status: 410, ip });
+    await saveUiState(sid, { lastResult: "File import is locked." });
+    return 410;
+  }
+  if (bytes.length > 30 * 1024 * 1024) {
+    await saveUiState(sid, { lastResult: "ZIP file is larger than 30 MB." });
+    return 400;
+  }
+  const failed: string[] = [];
+  let ok = 0;
+  try {
+    const entries = readZipEntries(bytes);
+    const manifestBytes = entries.get("manifest.json");
+    if (!manifestBytes) throw new Error("ZIP is missing manifest.json.");
+    const manifest = JSON.parse(manifestBytes.toString("utf8")) as Array<{ file?: string; key?: string; contentType?: string; size?: number }>;
+    if (!Array.isArray(manifest)) throw new Error("manifest.json must be an array.");
+    for (const item of manifest) {
+      const key = typeof item.key === "string" ? item.key : "";
+      try {
+        const path = typeof item.file === "string" ? item.file.replaceAll("\\", "/").replace(/^\/+/, "") : "";
+        const fileBytes = path ? entries.get(path) : undefined;
+        if (!fileBytes) throw new Error("File missing from ZIP.");
+        if (typeof item.size === "number" && item.size !== fileBytes.length) throw new Error("Size does not match manifest.");
+        await importStoredFile({
+          key,
+          bytes: fileBytes,
+          contentType: typeof item.contentType === "string" && item.contentType ? item.contentType : "application/octet-stream",
+        });
+        ok += 1;
+      } catch (error) {
+        failed.push(`${key || item.file || "unknown"}: ${error instanceof Error ? error.message : "failed"}`);
+      }
+    }
+    const summary = `ZIP result: ${ok} ok, ${failed.length} failed${failed.length ? `\n${failed.join("\n")}` : ""}`;
+    await saveUiState(sid, { lastResult: summary });
+    const status = failed.length ? 400 : 200;
+    await logImportCall({ mode: "zip", counts: { ok, failed: failed.length, failedKeys: failed }, status, ip });
+    return status;
+  } catch (error) {
+    await logImportCall({ mode: "zip", counts: {}, status: 400, ip });
+    await saveUiState(sid, { lastResult: error instanceof Error ? error.message : "ZIP import failed." });
+    return 400;
+  }
+}
+
+async function clearUpload(uploadId: string): Promise<void> {
+  await pool.query("DELETE FROM replit_import_chunks WHERE upload_id = $1", [uploadId]);
+}
+
 export function registerImportPage(app: Express): void {
   app.get(["/admin/import-replit", "/admin/import-replit/"], async (req, res) => {
     if (!await requireManager(req, res, "page")) return;
@@ -313,53 +432,7 @@ export function registerImportPage(app: Express): void {
       finishUi(req, res);
       return;
     }
-    if (file.size > 32 * 1024 * 1024) {
-      await saveUiState(sid, { lastResult: "Data file is larger than 32 MB." });
-      finishUi(req, res);
-      return;
-    }
-    const hash = createHash("sha256").update(file.buffer).digest("hex");
-    const state = await loadUiState(sid);
-    if (!dryRun) {
-      const locks = await importLockState();
-      if (locks.rowsLocked) {
-        await logImportCall({ mode, counts: {}, status: 410, ip: requestIp(req) });
-        await saveUiState(sid, { lastResult: "Row import is locked." });
-        finishUi(req, res, 410);
-        return;
-      }
-      if (!state.dryRunSha256 || state.dryRunSha256 !== hash) {
-        await saveUiState(sid, { lastResult: "Import for real needs a clean dry run of this same file first." });
-        finishUi(req, res, 400);
-        return;
-      }
-    }
-    try {
-      const payload = JSON.parse(file.buffer.toString("utf8")) as { tables?: Record<string, Record<string, unknown>[]> };
-      const result = await importReplitTables({ tables: payload.tables, dryRun });
-      const failed = !dryRunClean(result);
-      const status = failed && !dryRun ? 400 : 200;
-      if (dryRun) {
-        await saveUiState(sid, {
-          dryRunSha256: failed ? null : hash,
-          lastResult: formatImportResult(result),
-        });
-      } else if (status === 200) {
-        await lockRowImport();
-        await saveUiState(sid, { lastResult: formatImportResult(result) });
-      } else {
-        await saveUiState(sid, { lastResult: formatImportResult(result) });
-      }
-      await logImportCall({
-        mode,
-        counts: { dryRun, fileSha256: hash, tables: Object.keys(result.tables).length },
-        status,
-        ip: requestIp(req),
-      });
-    } catch (error) {
-      await logImportCall({ mode, counts: {}, status: 400, ip: requestIp(req) });
-      await saveUiState(sid, { dryRunSha256: dryRun ? null : state.dryRunSha256, lastResult: error instanceof Error ? error.message : "Import failed." });
-    }
+    await processDataFile(sid, file.buffer, dryRun, requestIp(req));
     finishUi(req, res);
   });
 
@@ -367,56 +440,86 @@ export function registerImportPage(app: Express): void {
     if (!await requireManager(req, res, "zip")) return;
     if (!await requireUiToken(req, res, "zip")) return;
     const sid = getSessionId(req)!;
-    const locks = await importLockState();
-    if (locks.filesLocked) {
-      await logImportCall({ mode: "zip", counts: {}, status: 410, ip: requestIp(req) });
-      await saveUiState(sid, { lastResult: "File import is locked." });
-      finishUi(req, res, 410);
-      return;
-    }
     const file = uploadedFile(req, "zipFile");
     if (!file) {
       await saveUiState(sid, { lastResult: "Choose a ZIP file." });
       finishUi(req, res);
       return;
     }
-    if (file.size > 30 * 1024 * 1024) {
-      await saveUiState(sid, { lastResult: "ZIP file is larger than 30 MB." });
+    const status = await processZipFile(sid, file.buffer, requestIp(req));
+    finishUi(req, res);
+  });
+
+  app.post("/api/admin/import-ui/chunk", chunkUpload.single("chunk"), async (req, res) => {
+    const kind = req.body?.kind === "zip" ? "zip" : "data";
+    const dryRun = req.body?.action !== "import";
+    const mode: ImportMode = kind === "zip" ? "zip" : dryRun ? "dry-run" : "import";
+    if (!await requireManager(req, res, mode)) return;
+    if (!await requireUiToken(req, res, mode)) return;
+    const sid = getSessionId(req)!;
+    const uploadId = typeof req.body?.uploadId === "string" ? req.body.uploadId : "";
+    const index = Number(req.body?.index);
+    const total = Number(req.body?.total);
+    const expectedSize = Number(req.body?.size);
+    const expectedSha256 = typeof req.body?.sha256 === "string" ? req.body.sha256.toLowerCase() : "";
+    const chunk = req.file;
+    if (!UPLOAD_ID.test(uploadId) || !Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1 || index >= total || !chunk) {
+      sendFailure(req, res, 400, "Chunk upload is incomplete.");
+      return;
+    }
+    if (chunk.size < 1 || chunk.size > CHUNK_BYTES) {
+      sendFailure(req, res, 400, "Each chunk must be 3 MB or less.");
+      return;
+    }
+    if (!Number.isInteger(expectedSize) || expectedSize < 1 || !/^[0-9a-f]{64}$/.test(expectedSha256)) {
+      sendFailure(req, res, 400, "Chunk upload is missing its size or hash.");
+      return;
+    }
+    await ensureImportGuardTables();
+    const done = await pool.query("SELECT 1 FROM replit_import_uploads WHERE upload_id = $1 AND sid = $2", [uploadId, sid]);
+    if (done.rowCount) {
+      finishUi(req, res);
+      return;
+    }
+    await withLongQuery((query) => query(
+      `INSERT INTO replit_import_chunks (upload_id, chunk_index, sid, kind, total, expected_size, expected_sha256, bytes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (upload_id, chunk_index) DO UPDATE SET bytes = EXCLUDED.bytes, created_at = now()`,
+      [uploadId, index, sid, kind, total, expectedSize, expectedSha256, chunk.buffer],
+    ));
+    await logImportCall({
+      mode,
+      counts: { uploadId, index, total, chunkBytes: chunk.size },
+      status: 200,
+      ip: requestIp(req),
+    });
+    const stored = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM replit_import_chunks WHERE upload_id = $1 AND sid = $2",
+      [uploadId, sid],
+    );
+    if (Number(stored.rows[0]?.count ?? 0) < total) {
+      res.json({ complete: false, received: Number(stored.rows[0]?.count ?? 0), total });
+      return;
+    }
+    const rows = await withLongQuery((query) => query<{ chunk_index: number; bytes: Buffer }>(
+      "SELECT chunk_index, bytes FROM replit_import_chunks WHERE upload_id = $1 AND sid = $2 ORDER BY chunk_index",
+      [uploadId, sid],
+    ));
+    const assembled = Buffer.concat(rows.rows.map((row) => row.bytes));
+    const hash = createHash("sha256").update(assembled).digest("hex");
+    if (assembled.length !== expectedSize || hash !== expectedSha256) {
+      await clearUpload(uploadId);
+      await saveUiState(sid, { lastResult: "Assembled file did not match its size or hash." });
       finishUi(req, res, 400);
       return;
     }
-    const failed: string[] = [];
-    let ok = 0;
-    try {
-      const entries = readZipEntries(file.buffer);
-      const manifestBytes = entries.get("manifest.json");
-      if (!manifestBytes) throw new Error("ZIP is missing manifest.json.");
-      const manifest = JSON.parse(manifestBytes.toString("utf8")) as Array<{ file?: string; key?: string; contentType?: string; size?: number }>;
-      if (!Array.isArray(manifest)) throw new Error("manifest.json must be an array.");
-      for (const item of manifest) {
-        const key = typeof item.key === "string" ? item.key : "";
-        try {
-          const path = typeof item.file === "string" ? item.file.replaceAll("\\", "/").replace(/^\/+/, "") : "";
-          const bytes = path ? entries.get(path) : undefined;
-          if (!bytes) throw new Error("File missing from ZIP.");
-          if (typeof item.size === "number" && item.size !== bytes.length) throw new Error("Size does not match manifest.");
-          await importStoredFile({
-            key,
-            bytes,
-            contentType: typeof item.contentType === "string" && item.contentType ? item.contentType : "application/octet-stream",
-          });
-          ok += 1;
-        } catch (error) {
-          failed.push(`${key || item.file || "unknown"}: ${error instanceof Error ? error.message : "failed"}`);
-        }
-      }
-      const summary = `ZIP result: ${ok} ok, ${failed.length} failed${failed.length ? `\n${failed.join("\n")}` : ""}`;
-      await saveUiState(sid, { lastResult: summary });
-      await logImportCall({ mode: "zip", counts: { ok, failed: failed.length, failedKeys: failed }, status: failed.length ? 400 : 200, ip: requestIp(req) });
-    } catch (error) {
-      await logImportCall({ mode: "zip", counts: {}, status: 400, ip: requestIp(req) });
-      await saveUiState(sid, { lastResult: error instanceof Error ? error.message : "ZIP import failed." });
-    }
+    if (kind === "zip") await processZipFile(sid, assembled, requestIp(req));
+    else await processDataFile(sid, assembled, dryRun, requestIp(req));
+    await pool.query(
+      "INSERT INTO replit_import_uploads (upload_id, sid) VALUES ($1, $2) ON CONFLICT (upload_id) DO NOTHING",
+      [uploadId, sid],
+    );
+    await clearUpload(uploadId);
     finishUi(req, res);
   });
 

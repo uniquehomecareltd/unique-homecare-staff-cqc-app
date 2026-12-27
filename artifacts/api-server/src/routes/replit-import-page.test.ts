@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
 import http from "node:http";
 import test, { after, before } from "node:test";
 import { pool } from "@workspace/db";
@@ -13,6 +14,8 @@ async function resetGuard() {
   await pool.query("DELETE FROM replit_import_token_windows");
   await pool.query("DELETE FROM replit_import_log");
   await pool.query("DELETE FROM replit_import_ui_state");
+  await pool.query("DELETE FROM replit_import_chunks");
+  await pool.query("DELETE FROM replit_import_uploads");
 }
 
 before(resetGuard);
@@ -158,6 +161,44 @@ test("manager can dry-run, import, upload a zip, and finish documents from the p
     assert.equal(done.status, 303);
     const fileLocks = await pool.query<{ files_locked: boolean }>("SELECT files_locked FROM replit_import_state WHERE id = 1");
     assert.equal(fileLocks.rows[0]?.files_locked, true);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("chunked data upload assembles, verifies the hash, and dry-runs", async () => {
+  await resetGuard();
+  const cookie = await cookieFor("admin");
+  const sid = cookie.slice(`${SESSION_COOKIE}=`.length);
+  await pool.query(
+    "INSERT INTO replit_import_ui_state (sid, token_ok) VALUES ($1, true) ON CONFLICT (sid) DO UPDATE SET token_ok = true",
+    [sid],
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  try {
+    const data = Buffer.from(JSON.stringify({ tables: { domains: [] }, dryRun: true, pad: "x".repeat(100) }));
+    const uploadId = randomUUID();
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    const mid = Math.ceil(data.length / 2);
+    const parts = [data.subarray(0, mid), data.subarray(mid)];
+    for (const [index, part] of parts.entries()) {
+      const form = multipart({
+        uploadId,
+        index: String(index),
+        total: "2",
+        kind: "data",
+        action: "dry-run",
+        size: String(data.length),
+        sha256,
+      }, { field: "chunk", name: "chunk", type: "application/octet-stream", bytes: part });
+      const response = await request(server, "POST", "/api/admin/import-ui/chunk", { cookie, "content-type": form.type }, form.body);
+      assert.equal(response.status, 200);
+      if (index === 0) assert.match(response.body, /"complete":false/);
+      else assert.match(response.body, /Dry run result/);
+    }
+    const leftover = await pool.query("SELECT count(*)::int AS count FROM replit_import_chunks WHERE upload_id = $1", [uploadId]);
+    assert.equal(leftover.rows[0]?.count, 0);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
