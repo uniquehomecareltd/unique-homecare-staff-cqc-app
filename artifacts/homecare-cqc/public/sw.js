@@ -1,7 +1,7 @@
 /* KLO93 Unique Homecare installable app service worker.
    Deliberately does NOT cache anything: care, staff and audit data must always be live.
    API calls (/api/*) and every other request go straight to the network.
-   Build: import-replit-page-2026-12-27 */
+   Build: import-replit-spa-fallback-2026-12-27 */
 self.addEventListener("install", () => {
   self.skipWaiting();
 });

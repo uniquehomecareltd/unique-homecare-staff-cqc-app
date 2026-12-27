@@ -338,6 +338,7 @@ function Router() {
               {user?.role === "admin" && <Route path="/evidence-binder" component={EvidenceBinder} />}
               {user?.role === "admin" && <Route path="/action-tracker" component={ActionTracker} />}
               <Route path="/admin/import-replit" component={user?.role === "admin" ? ImportReplit : ManagerOnlyNotice} />
+              <Route path="/admin/import" component={user?.role === "admin" ? ImportReplit : ManagerOnlyNotice} />
               <Route component={NotFound} />
             </Switch>
           </AppLayout>
