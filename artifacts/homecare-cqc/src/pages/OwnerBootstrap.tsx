@@ -15,13 +15,21 @@ export default function OwnerBootstrap() {
     e.preventDefault();
     setError("");
     setSubmitting(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const res = await fetch("/api/auth/owner-bootstrap", {
         method: "POST",
         credentials: "include",
+        redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ secret }),
+        signal: controller.signal,
       });
+      if (res.type === "opaqueredirect" || res.status === 0 || res.status === 401) {
+        setError("Grok Bot sign-in expired. Sign in again, then retry owner setup.");
+        return;
+      }
       const raw = await res.text();
       let body: { error?: string; stage?: string; staffCode?: string; oneTimePin?: string } | null = null;
       try { body = JSON.parse(raw) as typeof body; } catch { body = null; }
@@ -33,9 +41,12 @@ export default function OwnerBootstrap() {
         return;
       }
       setResult({ staffCode: body.staffCode, oneTimePin: body.oneTimePin });
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (error) {
+      setError(error instanceof DOMException && error.name === "AbortError"
+        ? "Owner setup did not answer within 15 seconds. Check the connection and try again."
+        : "Network error. Please try again.");
     } finally {
+      window.clearTimeout(timer);
       setSubmitting(false);
     }
   }

@@ -148,25 +148,41 @@ function LoginScreen({ refetch }: { refetch: () => void }) {
     e.preventDefault();
     setError("");
     setSubmitting(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         credentials: "include",
+        redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ staffCode, password: pin }),
+        signal: controller.signal,
       });
-      if (res.status === 403) { setNeedsSetup(true); return; }
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setError((body as { error?: string }).error ?? "Invalid staff code or PIN.");
+      if (res.type === "opaqueredirect" || res.status === 0 || (res.status === 401 && res.headers.get("content-type")?.includes("text/html"))) {
+        setError("Grok Bot sign-in expired. Sign in again, then retry.");
         return;
       }
-      const body = await res.json() as { mustChangePIN?: boolean };
+      if (res.status === 403) { setNeedsSetup(true); return; }
+      const raw = await res.text();
+      let body: { error?: string; mustChangePIN?: boolean } = {};
+      try { body = JSON.parse(raw) as typeof body; } catch { body = {}; }
+      if (res.status === 401 && body.error === "sign_in_required") {
+        setError("Grok Bot sign-in expired. Sign in again, then retry.");
+        return;
+      }
+      if (!res.ok) {
+        setError(body.error ?? `Sign-in failed (HTTP ${res.status}). ${raw.trim().slice(0, 180) || "No reason returned."}`);
+        return;
+      }
       if (body.mustChangePIN) { setMustChangePIN(true); return; }
       refetch();
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (error) {
+      setError(error instanceof DOMException && error.name === "AbortError"
+        ? "Sign-in did not answer within 15 seconds. Check the connection and try again."
+        : "Network error. Please try again.");
     } finally {
+      window.clearTimeout(timer);
       setSubmitting(false);
     }
   }

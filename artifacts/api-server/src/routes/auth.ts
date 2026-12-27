@@ -117,8 +117,35 @@ router.get("/auth/user", async (req: Request, res: Response) => {
   );
 });
 
+function requestTimedOut(res: Response): boolean {
+  return res.headersSent;
+}
+
+function armRequestTimeout(res: Response, stage: string): () => void {
+  const timer = setTimeout(() => {
+    if (!res.headersSent) {
+      res.status(504).json({ error: "The server took too long to answer. Try again.", stage });
+    }
+  }, 15_000);
+  return () => clearTimeout(timer);
+}
+
 // POST /api/auth/login — staff code + PIN login
 router.post("/auth/login", async (req: Request, res: Response) => {
+  const clearTimeoutForRequest = armRequestTimeout(res, "login");
+  try {
+    await handleLogin(req, res);
+  } catch (error) {
+    if (!requestTimedOut(res)) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      res.status(500).json({ error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240), stage: "login" });
+    }
+  } finally {
+    clearTimeoutForRequest();
+  }
+});
+
+async function handleLogin(req: Request, res: Response): Promise<void> {
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Staff code and PIN are required." });
@@ -155,8 +182,10 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   const sid = await createSession(sessionData);
   setSessionCookie(res, sid);
   const mustChangePIN = user.forcePasswordChange === "true";
-  res.json({ ...LoginResponse.parse({ user: userToAuthUser(user) }), mustChangePIN });
-});
+  if (!res.headersSent) {
+    res.json({ ...LoginResponse.parse({ user: userToAuthUser(user) }), mustChangePIN });
+  }
+}
 
 // POST /api/auth/change-pin — authenticated, change own PIN
 router.post("/auth/change-pin", async (req: Request, res: Response) => {
@@ -366,6 +395,7 @@ router.get("/auth/owner-bootstrap", async (_req: Request, res: Response) => {
 
 // POST /api/auth/owner-bootstrap — create Michelle's manager account once, only with the owner secret.
 router.post("/auth/owner-bootstrap", async (req: Request, res: Response) => {
+  const clearTimeoutForRequest = armRequestTimeout(res, "owner-bootstrap");
   const secret = typeof req.body?.secret === "string" ? req.body.secret : "";
   const attemptIp = req.ip ?? "unknown";
   try {
@@ -382,12 +412,18 @@ router.post("/auth/owner-bootstrap", async (req: Request, res: Response) => {
       return;
     }
     await clearFailedLogins(attemptIp, "OWNER-BOOTSTRAP");
-    res.json({ staffCode: result.staffCode, oneTimePin: result.oneTimePin, mustChangePIN: true, claimed: result.claimed });
+    if (!res.headersSent) {
+      res.json({ staffCode: result.staffCode, oneTimePin: result.oneTimePin, mustChangePIN: true, claimed: result.claimed });
+    }
   } catch (error) {
     req.log.error({ err: error }, "Owner bootstrap failed");
-    const reason = error instanceof Error ? error.message : "unknown error";
-    const safe = reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240);
-    res.status(500).json({ error: `Owner bootstrap failed: ${safe}` });
+    if (!res.headersSent) {
+      const reason = error instanceof Error ? error.message : "unknown error";
+      const safe = reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240);
+      res.status(500).json({ error: `Owner bootstrap failed: ${safe}`, stage: "owner-bootstrap" });
+    }
+  } finally {
+    clearTimeoutForRequest();
   }
 });
 
