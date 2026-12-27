@@ -6,6 +6,7 @@ import { personnelTable as people, personnelItemsTable as items, personnelRefere
   personnelDocumentsTable as documents, personnelCommandsTable as receipts, usersTable } from "@workspace/db";
 import { PersonnelCommandBody } from "@workspace/api-zod";
 import { hashPassword } from "./auth";
+import { createOneTimePin } from "./oneTimePin";
 import { PortalError, portalId, requireValue, publishedPortalUrl, type PortalTx } from "./portalAccess";
 import { addDefaultItems, hashPortalToken, history, itemFor, manager, personFor, personnelCategories, type Principal } from "./personnelAccess";
 
@@ -21,14 +22,14 @@ export async function executePersonnelCommand(tx: PortalTx, p: Principal, c: Com
     if (receipt.actor !== p.key || receipt.payloadHash !== digest) throw new PortalError(409, "This request was already used for a different change.");
     const [person] = c.action === "onboard" && c.id ? await tx.select().from(people).where(eq(people.id, c.id)) : [];
     const [user] = person?.userId && p.manager ? await tx.select({ staffCode: usersTable.staffCode }).from(usersTable).where(eq(usersTable.id, person.userId)) : [];
-    return { shareUrl: null, staffCode: user?.staffCode ?? null, formPreview: null };
+    return { shareUrl: null, staffCode: user?.staffCode ?? null, oneTimePin: null, formPreview: null };
   }
   // Previews are read-only, so they are recomputed rather than replayed from a receipt.
   if (c.action === "preview_form_questions") {
     manager(p);
-    return { shareUrl: null, staffCode: null, formPreview: await previewFormQuestions(tx, c.category, c.formTemplateVersion, c.customQuestions) };
+    return { shareUrl: null, staffCode: null, oneTimePin: null, formPreview: await previewFormQuestions(tx, c.category, c.formTemplateVersion, c.customQuestions) };
   }
-  let shareUrl: string | null = null, staffCode: string | null = null;
+  let shareUrl: string | null = null, staffCode: string | null = null, oneTimePin: string | null = null;
   const managerActions = ["apply_form_questions", "invite", "rotate_invite", "decision", "onboard", "configure_person", "create_reference", "revoke_reference", "verify_reference", "create_item", "edit_item", "review_item", "archive_item", "remove_document"];
   if (managerActions.includes(c.action)) manager(p);
   if (c.action === "apply_form_questions") {
@@ -92,9 +93,10 @@ export async function executePersonnelCommand(tx: PortalTx, p: Principal, c: Com
       const [existing] = await tx.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, person.email));
       requireValue(!existing, "An account already uses this email. Do not create a duplicate; resolve the existing account first.");
       staffCode = `HR-${randomBytes(5).toString("hex").toUpperCase()}`;
+      oneTimePin = createOneTimePin();
       const [first, ...rest] = person.name.split(/\s+/);
       const [user] = await tx.insert(usersTable).values({ id: randomUUID(), email: person.email, firstName: first, lastName: rest.join(" "),
-        role: "staff", staffCode, passwordHash: await hashPassword("0000"), forcePasswordChange: "true" }).returning();
+        role: "staff", staffCode, passwordHash: await hashPassword(oneTimePin), forcePasswordChange: "true" }).returning();
       await tx.update(people).set({ userId: user.id, stage: "employee", accessHash: null, revision: person.revision + 1,
         history: [...person.history, history(p, "onboarded", "Staff account created; initial PIN change required. No care assignments or fitness approval.")] }).where(eq(people.id, person.id));
       await addDefaultItems(tx, person.id, true);
@@ -214,5 +216,5 @@ export async function executePersonnelCommand(tx: PortalTx, p: Principal, c: Com
       history: [...item.history, history(p, c.action, c.notes ?? "")] }).where(eq(items.id, item.id));
   }
   await tx.insert(receipts).values({ id: c.requestId, actor: p.key, payloadHash: digest });
-  return { shareUrl, staffCode, formPreview: null };
+  return { shareUrl, staffCode, oneTimePin, formPreview: null };
 }

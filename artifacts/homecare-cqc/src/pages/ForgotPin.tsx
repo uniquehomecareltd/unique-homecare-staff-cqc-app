@@ -9,7 +9,7 @@ export default function ForgotPin() {
         <div className="text-center space-y-4">
           <h1 className="text-xl font-bold text-foreground">Forgot PIN?</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Ask your manager to reset your PIN in Staff Management. You will then sign in with PIN 0000 and choose a new one.
+            Ask your manager to reset your PIN in Staff Management. They will give you a one-time PIN, and you will choose a new one when you sign in.
           </p>
           <div className="pt-4">
             <Link href="/" className="w-full inline-block text-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">

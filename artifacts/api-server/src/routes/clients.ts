@@ -73,6 +73,7 @@ function malwareMessage(status: typeof clientPlansTable.$inferSelect["malwareSta
     case "rejected": return "Malware detected. This plan is quarantined and cannot be opened.";
     case "error": return "Malware scan failed or was unavailable. This plan is quarantined; ask a manager to retry.";
     case "pending": return "This plan has not passed a malware scan. Ask a manager to scan it.";
+    case "unscanned": return "No virus scanner was available. A manager can still open this file.";
   }
 }
 async function access(req: Request, res: Response, id: number) {
@@ -335,7 +336,7 @@ router.post("/clients/:id/plans/:planId/scan", managerOnly, async (req, res) => 
   const [plan] = await db.select().from(clientPlansTable).where(and(eq(clientPlansTable.id, planId), eq(clientPlansTable.clientId, id)));
   if (!plan) { res.status(404).json({ error: "Plan not found." }); return; }
   if (plan.malwareStatus === "clean" || plan.malwareStatus === "rejected") {
-    res.status(409).json({ error: "Only pending or failed scans can be retried." }); return;
+    res.status(409).json({ error: "Only pending, unscanned, or failed scans can be retried." }); return;
   }
   const started = await startPlanScan(plan.id);
   if (!started) { res.status(409).json({ error: "Scan already in progress. Refresh and retry when the check becomes available." }); return; }
@@ -348,11 +349,12 @@ router.get("/clients/:id/plans/:planId/download", async (req, res) => {
   if (!await access(req, res, id)) return;
   const [plan] = await db.select().from(clientPlansTable).where(and(eq(clientPlansTable.id, planId), eq(clientPlansTable.clientId, id)));
   if (!plan) { res.status(404).json({ error: "Plan not found." }); return; }
-  if (plan.malwareStatus !== "clean") {
+  const manager = req.user?.role === "admin";
+  if (plan.malwareStatus !== "clean" && !(manager && plan.malwareStatus === "unscanned")) {
     res.status(423).json({ error: malwareMessage(plan.malwareStatus), malwareStatus: plan.malwareStatus }); return;
   }
   let bytes: Buffer;
-  let outcome: "clean" | "rejected" | "error" = "error";
+  let outcome: "clean" | "rejected" | "error" | "unscanned" = "error";
   try {
     bytes = await readPlanBytes(plan);
     checkCarePlanFile(plan.fileName, plan.contentType, bytes);
@@ -367,7 +369,7 @@ router.get("/clients/:id/plans/:planId/download", async (req, res) => {
     }).where(and(eq(clientPlansTable.id, planId), eq(clientPlansTable.malwareStatus, "clean")));
     res.status(423).json({ error: malwareMessage("rejected"), malwareStatus: "rejected" }); return;
   }
-  if (outcome !== "clean") {
+  if (outcome !== "clean" && !(manager && outcome === "unscanned")) {
     // Scanner unavailability or timeout must not demote a previously verified clean plan.
     // Report the stored status ("clean") so the UI is not misled into showing quarantine.
     res.status(503).json({ error: "Malware scanner is temporarily unavailable. Please try downloading again shortly.", malwareStatus: "clean" }); return;

@@ -216,7 +216,7 @@ function LoginScreen({ refetch }: { refetch: () => void }) {
           </Button>
         </form>
         <p className="text-xs text-muted-foreground text-center">
-          New here? Use the staff code from your manager with PIN 0000, then create your own PIN.
+          New here? Use the staff code and one-time PIN from your manager, then create your own PIN.
         </p>
         <p className="text-xs text-muted-foreground text-center">
           Forgotten your PIN or staff code? Staff should ask their manager for help. Managers can use their own staff code or contact the service administrator.

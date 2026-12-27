@@ -169,11 +169,11 @@ router.get("/safeguarding-files/:id/download", portalHandler(async (req, res) =>
     return docFor(t, id);
   };
   const doc = await tx(req, check);
-  if (doc.status !== "clean" || !doc.generation) throw new PortalError(423, "This document has not passed its malware scan.");
+  if ((doc.status !== "clean" && doc.status !== "unscanned") || !doc.generation) throw new PortalError(423, "This document has not passed its malware scan.");
   const read = await safeguardingFileStore.read(id, doc.size, doc.generation);
   // Recheck access and scan state after I/O, before sending confidential bytes.
   const current = await tx(req, check);
-  if (current.status !== "clean" || current.generation !== read.generation) throw new PortalError(423, "This document is no longer available.");
+  if ((current.status !== "clean" && current.status !== "unscanned") || current.generation !== read.generation) throw new PortalError(423, "This document is no longer available.");
   res.setHeader("Content-Type", doc.contentType);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(doc.fileName)}`);

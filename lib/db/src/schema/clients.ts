@@ -39,14 +39,14 @@ export const clientPlansTable = pgTable("care_client_plans", {
   extractedText: text("extracted_text").notNull(),
   scanStatus: text("scan_status").$type<"unverified" | "clean">().notNull().default("unverified"),
   planDate: date("plan_date", { mode: "string" }),
-  malwareStatus: text("malware_status").$type<"pending" | "clean" | "rejected" | "error">().notNull().default("pending"),
+  malwareStatus: text("malware_status").$type<"pending" | "clean" | "rejected" | "error" | "unscanned">().notNull().default("pending"),
   malwareScannedAt: timestamp("malware_scanned_at", { withTimezone: true }),
   malwareScanStartedAt: timestamp("malware_scan_started_at", { withTimezone: true }),
   malwareScanToken: uuid("malware_scan_token"),
   uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("care_plan_client_idx").on(table.clientId),
-  check("care_plan_malware_status_check", sql`${table.malwareStatus} in ('pending', 'clean', 'rejected', 'error')`),
+  check("care_plan_malware_status_check", sql`${table.malwareStatus} in ('pending', 'clean', 'rejected', 'error', 'unscanned')`),
 ]);
 
 export const clientSectionKeys = [

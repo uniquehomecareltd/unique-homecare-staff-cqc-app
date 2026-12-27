@@ -24,7 +24,7 @@ export const EXCLUDED_CARE_CLIENT_ID = 9;
 export const JEAN_RAWSTRON_ERRORED_SOURCE_DOC_ID = "8c899265-19e9-4dea-a170-08385d9cb257";
 
 export const planScanAvailable = (p: typeof clientPlansTable.$inferSelect, now = Date.now()) =>
-  (p.malwareStatus === "pending" || p.malwareStatus === "error") &&
+  (p.malwareStatus === "pending" || p.malwareStatus === "error" || p.malwareStatus === "unscanned") &&
   (!p.malwareScanStartedAt || p.malwareScanStartedAt.getTime() < now - PLAN_SCAN_LEASE_MS);
 
 export async function readBoundedBytes(

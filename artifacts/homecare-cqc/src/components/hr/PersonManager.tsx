@@ -160,19 +160,20 @@ function OnboardDialog({ person, onClose }: { person: PersonnelPerson; onClose: 
   const refsShort = verifiedRefs < person.referenceRequirement;
   const [ok, setOk] = useState(false);
   const [code, setCode] = useState<string | null>(null);
+  const [oneTimePin, setOneTimePin] = useState<string | null>(null);
   return <Dialog open onOpenChange={(o) => !o && !cmd.busy && onClose()}>
     <DialogContent><DialogHeader><DialogTitle>{code ? "Staff account created" : `Create staff account for ${person.name}?`}</DialogTitle>
       <DialogDescription>{code ? "Give these sign-in details to the new starter in person. Nothing has been emailed." : "This creates a sign-in and adds employment checklist items. It does not assign any clients or confirm they are cleared to work."}</DialogDescription></DialogHeader>
       {code ? <div className="rounded-md border bg-muted/40 p-4 text-sm space-y-1">
         <p>Staff code: <strong className="font-mono" data-testid="text-new-staff-code">{code}</strong></p>
-        <p>First-time PIN: <strong className="font-mono">0000</strong> — they must change it on first sign in.</p>
+        <p>One-time PIN: <strong className="font-mono">{oneTimePin ?? "shown once to the manager"}</strong> — they must change it on first sign in.</p>
       </div> : refsShort ? <p role="alert" className="text-sm rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900" data-testid="text-onboard-refs-short">{verifiedRefs} of {person.referenceRequirement} required references are verified. Verify the remaining references (or change the requirement in Settings with a recorded reason) before creating an account.</p>
       : <label className="flex gap-2 text-sm"><Checkbox checked={ok} onCheckedChange={(v) => setOk(v === true)} data-testid="checkbox-confirm-onboard" />I will not schedule care until required checks are verified by a manager.</label>}
       <ErrorLine error={cmd.error} />
       <DialogFooter>{code ? <Button onClick={onClose}>Done</Button> : <>
         <Button variant="outline" onClick={onClose} disabled={cmd.busy}>Cancel</Button>
         <Button disabled={!ok || refsShort || cmd.busy} data-testid="button-confirm-onboard"
-          onClick={async () => { const r = await cmd.exec({ action: "onboard", id: person.id, revision: person.revision }); if (r) setCode(r.staffCode ?? "(see Staff Management)"); }}>{cmd.busy ? "Creating…" : "Create account"}</Button></>}
+          onClick={async () => { const r = await cmd.exec({ action: "onboard", id: person.id, revision: person.revision }) as { staffCode?: string | null; oneTimePin?: string | null } | null; if (r) { setCode(r.staffCode ?? "(see Staff Management)"); setOneTimePin(r.oneTimePin ?? null); } }}>{cmd.busy ? "Creating…" : "Create account"}</Button></>}
       </DialogFooter>
     </DialogContent>
   </Dialog>;

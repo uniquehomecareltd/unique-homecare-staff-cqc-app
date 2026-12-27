@@ -94,7 +94,7 @@ async function readQuarantinedSource(key: string): Promise<Buffer> {
 }
 
 async function finishSourceScan(row: typeof clientSourceDocumentsTable.$inferSelect, token: string) {
-  let status: "clean" | "rejected" | "error" = "error";
+  let status: "clean" | "rejected" | "error" | "unscanned" = "error";
   let extractedText: string | null = null;
   let extractionError: string | null = null;
   try {

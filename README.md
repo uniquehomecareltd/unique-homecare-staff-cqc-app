@@ -19,4 +19,4 @@ Uploads are written to `UPLOAD_DIR` (default `data/uploads`) and mirrored into P
 
 Optional `OPENAI_API_KEY` / `AI_INTEGRATIONS_OPENAI_API_KEY` and `RESEND_API_KEY` enable AI and email. The server starts without them.
 
-Default first-time staff PIN is `0000`; the portal then asks for a personal PIN.
+A manager gives each new staff member a one-time PIN. The portal then asks them to choose a personal PIN. First-admin setup from the sign-in page is closed.
