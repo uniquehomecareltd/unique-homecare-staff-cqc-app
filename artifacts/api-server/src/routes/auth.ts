@@ -368,11 +368,13 @@ router.get("/auth/owner-bootstrap", async (_req: Request, res: Response) => {
 router.post("/auth/owner-bootstrap", async (req: Request, res: Response) => {
   const secret = typeof req.body?.secret === "string" ? req.body.secret : "";
   const attemptIp = req.ip ?? "unknown";
-  if (!await loginAttemptAllowed(attemptIp, "OWNER-BOOTSTRAP")) {
-    res.status(429).json({ error: "Too many bootstrap attempts. Please wait 15 minutes and try again." });
-    return;
-  }
   try {
+    const { ensureLoginAttemptTable } = await import("../lib/login-attempt-limiter");
+    await ensureLoginAttemptTable();
+    if (!await loginAttemptAllowed(attemptIp, "OWNER-BOOTSTRAP")) {
+      res.status(429).json({ error: "Too many bootstrap attempts. Please wait 15 minutes and try again." });
+      return;
+    }
     const result = await createOwnerManager(secret);
     if (!result.ok) {
       await recordFailedLogin(attemptIp, "OWNER-BOOTSTRAP");
@@ -383,7 +385,9 @@ router.post("/auth/owner-bootstrap", async (req: Request, res: Response) => {
     res.json({ staffCode: result.staffCode, oneTimePin: result.oneTimePin, mustChangePIN: true, claimed: result.claimed });
   } catch (error) {
     req.log.error({ err: error }, "Owner bootstrap failed");
-    res.status(500).json({ error: "Owner bootstrap hit a database error. No other account was changed." });
+    const reason = error instanceof Error ? error.message : "unknown error";
+    const safe = reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240);
+    res.status(500).json({ error: `Owner bootstrap failed: ${safe}` });
   }
 });
 

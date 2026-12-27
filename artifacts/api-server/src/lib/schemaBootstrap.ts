@@ -1,16 +1,21 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
 
 function migrationsDir(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(process.cwd(), "lib/db/migrations"),
     path.resolve(process.cwd(), "../lib/db/migrations"),
     path.resolve(process.cwd(), "../../lib/db/migrations"),
+    path.resolve(here, "../../../lib/db/migrations"),
+    path.resolve(here, "../../../../lib/db/migrations"),
   ];
-  return candidates[0];
+  return candidates.find((dir) => existsSync(path.join(dir, "000_baseline.sql"))) ?? candidates[0];
 }
 
 async function usersTableExists(): Promise<boolean> {

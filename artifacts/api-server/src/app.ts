@@ -108,6 +108,15 @@ if (publicDir) {
     res.sendFile(path.join(publicDir, "index.html"));
   });
 }
+app.use("/api", (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  const reason = error instanceof Error ? error.message : "unknown error";
+  res.status(500).json({ error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240) });
+});
+
 // Do not log or echo parser/database errors for sensitive client requests.
 app.use(/^\/api\/(?:clients|client-profiles|staff-portal|recruitment-access|personnel-files)(?:\/|$)/, (error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const status = typeof error === "object" && error !== null && "status" in error &&
