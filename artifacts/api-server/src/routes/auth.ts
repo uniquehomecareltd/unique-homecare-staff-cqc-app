@@ -44,7 +44,7 @@ import { sendPinRecoveryEmail } from "../lib/recovery-email";
 import { recoveryRequestAllowed, RECOVERY_REQUEST_WINDOW_MS } from "../lib/recovery-request-limiter";
 import { clearFailedLogins, loginAttemptAllowed, recordFailedLogin } from "../lib/login-attempt-limiter";
 import { createOneTimePin } from "../lib/oneTimePin";
-import { createOwnerManager, managerExists, ownerBootstrapSecret } from "../lib/ownerBootstrap";
+import { createOwnerManager, ownerBootstrapSecret } from "../lib/ownerBootstrap";
 
 const router: IRouter = Router();
 const STAFF_CODE_PATTERN = /^[A-Z0-9-]{3,20}$/;
@@ -361,8 +361,7 @@ router.post("/auth/logout", async (req: Request, res: Response) => {
 
 // GET /api/auth/owner-bootstrap — says whether the one-time owner form can run. Never returns the secret or a PIN.
 router.get("/auth/owner-bootstrap", async (_req: Request, res: Response) => {
-  const available = !(await managerExists()) && ownerBootstrapSecret().length > 0;
-  res.json({ available });
+  res.json({ available: ownerBootstrapSecret().length > 0 });
 });
 
 // POST /api/auth/owner-bootstrap — create Michelle's manager account once, only with the owner secret.
@@ -373,14 +372,19 @@ router.post("/auth/owner-bootstrap", async (req: Request, res: Response) => {
     res.status(429).json({ error: "Too many bootstrap attempts. Please wait 15 minutes and try again." });
     return;
   }
-  const result = await createOwnerManager(secret);
-  if (!result.ok) {
-    await recordFailedLogin(attemptIp, "OWNER-BOOTSTRAP");
-    res.status(result.status).json({ error: result.error });
-    return;
+  try {
+    const result = await createOwnerManager(secret);
+    if (!result.ok) {
+      await recordFailedLogin(attemptIp, "OWNER-BOOTSTRAP");
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    await clearFailedLogins(attemptIp, "OWNER-BOOTSTRAP");
+    res.json({ staffCode: result.staffCode, oneTimePin: result.oneTimePin, mustChangePIN: true, claimed: result.claimed });
+  } catch (error) {
+    req.log.error({ err: error }, "Owner bootstrap failed");
+    res.status(500).json({ error: "Owner bootstrap hit a database error. No other account was changed." });
   }
-  await clearFailedLogins(attemptIp, "OWNER-BOOTSTRAP");
-  res.json({ staffCode: result.staffCode, oneTimePin: result.oneTimePin, mustChangePIN: true });
 });
 
 // POST /api/auth/setup — disabled. The first manager is not created from a public form.

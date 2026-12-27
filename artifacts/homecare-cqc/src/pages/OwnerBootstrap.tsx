@@ -22,9 +22,9 @@ export default function OwnerBootstrap() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ secret }),
       });
-      const body = await res.json().catch(() => ({})) as { error?: string; staffCode?: string; oneTimePin?: string };
-      if (!res.ok || !body.staffCode || !body.oneTimePin) {
-        setError(body.error ?? "Owner bootstrap could not create the manager account.");
+      const body = await res.json().catch(() => null) as { error?: string; staffCode?: string; oneTimePin?: string } | null;
+      if (!res.ok || !body?.staffCode || !body.oneTimePin) {
+        setError(body?.error ?? `Owner bootstrap failed (HTTP ${res.status}). The server did not return a reason.`);
         return;
       }
       setResult({ staffCode: body.staffCode, oneTimePin: body.oneTimePin });
@@ -52,7 +52,7 @@ export default function OwnerBootstrap() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="text-center">
               <h1 className="text-xl font-bold">Owner bootstrap</h1>
-              <p className="text-sm text-muted-foreground mt-1">This creates Michelle Thompson's manager account only when no manager exists.</p>
+              <p className="text-sm text-muted-foreground mt-1">This gives Michelle Thompson a one-time manager PIN. If her seeded manager record already exists, only that record is updated.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="secret">Owner bootstrap secret</Label>
