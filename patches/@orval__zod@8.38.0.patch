@@ -1,0 +1,42 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -552,4 +552,4 @@
+ 		defaultVarName = `${name}Default${constsCounterValue}`;
+ 		let defaultValue;
+-		if (schema.type === "string" && (schema.format === "date" || schema.format === "date-time") && context.output.override.useDates) defaultValue = `new Date(${JSON.stringify(schema.default)})`;
++		if (schema.type === "string" && schema.format === "date-time" && context.output.override.useDates) defaultValue = `new Date(${JSON.stringify(schema.default)})`;
+ 		else if (isObject(schema.default)) {
+@@ -675,6 +675,6 @@
+ 		case "string":
+ 			if (schema.enum) break;
+-			if (context.output.override.useDates && (schema.format === "date" || schema.format === "date-time")) {
+-				functions.push(["date", void 0]);
++			if (context.output.override.useDates && schema.format === "date-time") {
++				functions.push(["strictDateTime", void 0]);
+ 				break;
+ 			}
+@@ -699,6 +699,6 @@
+ 			} else if ("const" in schema) functions.push(["literal", JSON.stringify(String(schema.const))]);
+ 			else functions.push([type, void 0]);
+ 			if (schema.format === "date") {
+-				const formatAPI = getZodDateFormat(isZodV4);
++				const formatAPI = isZodV4 ? getZodDateFormat(isZodV4) : "stringDate";
+ 				functions.push([formatAPI, void 0]);
+ 				break;
+@@ -816,4 +816,5 @@
+ 		if (exclusiveMin !== void 0 || min !== void 0 || exclusiveMax !== void 0 || multipleOf !== void 0 || max !== void 0) consts.push(`\n`);
+ 	}
++	if (schema.type === "array" && schema.uniqueItems) functions.push(["refine", "(items) => new Set(items.map((item) => JSON.stringify(item))).size === items.length, { message: 'Array items must be unique' }"]);
+ 	const stringFormatAlreadyEmitted = isZodV4 && type === "string" && !!matches && !!schema.format && !predefinedZodFormats.has(schema.format ?? "");
+ 	if (matches && !hasNonArrayEnum && type === "string" && !stringFormatAlreadyEmitted) {
+@@ -1269,7 +1270,9 @@
+ 			const restArgs = args;
+ 			const restValue = restArgs.functions.map((prop) => parseProperty(prop, fieldPath)).join("");
+ 			if (Array.isArray(restArgs.consts)) appendConstsChunk(restArgs.consts.join("\n"));
+ 			return `.rest(zod${restValue})`;
+ 		}
++		if (fn === "stringDate") return ".date()";
++		if (fn === "strictDateTime") return ".string().datetime({ offset: true }).refine((value) => !Number.isNaN(new Date(value).getTime()), { message: 'Invalid date-time' }).transform((value) => new Date(value))";
+ 		const shouldCoerceType = coerceTypes && (Array.isArray(coerceTypes) ? coerceTypes.includes(fn) : COERCIBLE_TYPES.has(fn));
+ 		const formattedArgs = formatFunctionArgs(args);
