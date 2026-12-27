@@ -11,6 +11,7 @@ import { logger } from "./lib/logger";
 import { privacyPolicyHtml } from "./privacyPolicyHtml"; // KLO93PRIVACY
 import { consumeDirectUpload } from "./lib/localObjectStore";
 import { objectStorageClient } from "./lib/objectStorage";
+import { registerImportPage } from "./routes/replit-import-page";
 
 const app: Express = express();
 
@@ -95,6 +96,8 @@ app.get(["/privacy", "/privacy/"], (_req: Request, res: Response) => {
 
 app.use(authMiddleware);
 
+registerImportPage(app);
+
 app.use("/api", router);
 
 function frontendDistDir(): string | null {
@@ -117,7 +120,7 @@ if (publicDir) {
       if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-store");
     },
   }));
-  app.get(/^(?!\/api\/).*/, (req: Request, res: Response, next: NextFunction) => {
+  app.get(/^(?!\/api\/|\/admin\/import-replit).*/, (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
       next();
       return;

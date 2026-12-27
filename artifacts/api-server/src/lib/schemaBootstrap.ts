@@ -126,6 +126,15 @@ export async function bootstrapSchema(): Promise<{ importedExisting: boolean }> 
       expires_at timestamptz NOT NULL
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_ui_state (
+      sid text PRIMARY KEY,
+      token_ok boolean NOT NULL DEFAULT false,
+      dry_run_sha256 text,
+      last_result text,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
   await ensureRuntimeSecrets();
   return { importedExisting };
 }

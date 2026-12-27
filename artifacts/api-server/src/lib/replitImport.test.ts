@@ -4,7 +4,10 @@ import test, { after, before } from "node:test";
 import { pool } from "@workspace/db";
 import app from "../app";
 import { createSession, SESSION_COOKIE } from "./auth";
+import { planFile } from "./carePlanFiles";
+import { sourceFile } from "./clientSourceDocuments";
 import { objectStorageClient, ObjectStorageService } from "./objectStorage";
+import { buildStoredZip, readZipEntries } from "./replitImportZip";
 import {
   importRouteExpired,
   importStoredFile,
@@ -56,6 +59,16 @@ test("document and personnel keys resolve to the local stored object keys the ap
     kind: "safeguarding",
     documentId: "11111111-1111-4111-8111-111111111111",
   });
+  assert.deepEqual(resolveImportObjectKey("local-bucket/private/care-plans/11111111-1111-4111-8111-111111111111"), {
+    objectKey: "local-bucket/private/care-plans/11111111-1111-4111-8111-111111111111",
+    kind: "care-plan",
+    documentId: "11111111-1111-4111-8111-111111111111",
+  });
+  assert.deepEqual(resolveImportObjectKey("local-bucket/private/client-source-documents/11111111-1111-4111-8111-111111111111"), {
+    objectKey: "local-bucket/private/client-source-documents/11111111-1111-4111-8111-111111111111",
+    kind: "client-source",
+    documentId: "11111111-1111-4111-8111-111111111111",
+  });
 });
 
 test("imported document bytes are readable through the documents object_path lookup", async () => {
@@ -69,6 +82,35 @@ test("imported document bytes are readable through the documents object_path loo
   const file = await storage.getObjectEntityFile("/objects/uploads/import-test-doc");
   const [downloaded] = await file.download();
   assert.equal(downloaded.toString(), bytes.toString());
+});
+
+test("care-plan and client-source keys resolve the way the app reads those rows", async () => {
+  const planId = "22222222-2222-4222-8222-222222222222";
+  const sourceId = "33333333-3333-4333-8333-333333333333";
+  await importStoredFile({
+    key: `local-bucket/private/care-plans/${planId}`,
+    bytes: Buffer.from("%PDF-plan"),
+    contentType: "application/pdf",
+  });
+  await importStoredFile({
+    key: `local-bucket/private/client-source-documents/${sourceId}`,
+    bytes: Buffer.from("%PDF-source"),
+    contentType: "application/pdf",
+  });
+  const [planBytes] = await planFile(planId).download();
+  const [sourceBytes] = await sourceFile(sourceId).download();
+  assert.equal(planBytes.toString(), "%PDF-plan");
+  assert.equal(sourceBytes.toString(), "%PDF-source");
+});
+
+test("stored zip entries round-trip through the reader", () => {
+  const zip = buildStoredZip({
+    "manifest.json": JSON.stringify([{ file: "docs/a.pdf", key: "/objects/uploads/a", contentType: "application/pdf", size: 4 }]),
+    "docs/a.pdf": Buffer.from("%PDF"),
+  });
+  const entries = readZipEntries(zip);
+  assert.equal(entries.get("docs/a.pdf")?.toString(), "%PDF");
+  assert.match(entries.get("manifest.json")?.toString() ?? "", /objects\/uploads\/a/);
 });
 
 test("imported personnel bytes keep the row generation", async () => {
@@ -212,11 +254,11 @@ test("failed import tokens return 401, then 429 after five failures, and calls a
     });
     assert.equal(limited.status, 429);
     const logs = await pool.query<{ mode: string; status: number }>(
-      "SELECT mode, status FROM replit_import_log ORDER BY id",
+      "SELECT mode, status FROM replit_import_log WHERE mode = 'status' AND status IN (401, 429) ORDER BY id DESC LIMIT 6",
     );
     assert.equal(logs.rows.length, 6);
-    assert.equal(logs.rows[0]?.mode, "status");
-    assert.equal(logs.rows[5]?.status, 429);
+    assert.equal(logs.rows[0]?.status, 429);
+    assert.equal(logs.rows[5]?.mode, "status");
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

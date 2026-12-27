@@ -8,7 +8,7 @@ import {
   importTokenAccepted,
 } from "./replitImport";
 
-export type ImportMode = "status" | "dry-run" | "import" | "file" | "files-done";
+export type ImportMode = "status" | "dry-run" | "import" | "file" | "zip" | "files-done" | "page";
 
 export async function ensureImportGuardTables(): Promise<void> {
   await pool.query(`
@@ -36,6 +36,15 @@ export async function ensureImportGuardTables(): Promise<void> {
       key varchar(64) PRIMARY KEY,
       count integer NOT NULL,
       expires_at timestamptz NOT NULL
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_ui_state (
+      sid text PRIMARY KEY,
+      token_ok boolean NOT NULL DEFAULT false,
+      dry_run_sha256 text,
+      last_result text,
+      updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
 }
