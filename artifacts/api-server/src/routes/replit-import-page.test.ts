@@ -108,6 +108,9 @@ test("import page is manager-only and works without page JavaScript", async () =
     assert.match(page.body, /Finish documents/);
     assert.doesNotMatch(page.body, /<script/i);
     assert.match(page.body, /disabled/);
+    const ui = await request(server, "GET", "/api/admin/import-ui", { cookie: managerCookie });
+    assert.equal(ui.status, 200);
+    assert.match(ui.body, /"tokenOk":false/);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

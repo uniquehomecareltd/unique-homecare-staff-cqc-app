@@ -39,22 +39,34 @@ function escapeHtml(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
+function wantsJson(req: Request): boolean {
+  return req.originalUrl.startsWith("/api/") || req.path.startsWith("/api/");
+}
+
+function sendFailure(req: Request, res: Response, status: number, error: string): void {
+  if (wantsJson(req)) {
+    res.status(status).json({ error });
+    return;
+  }
+  res.status(status).type("html").send(pageShell(error, `<p>${escapeHtml(error)}</p>`));
+}
+
 async function requireManager(req: Request, res: Response, mode: ImportMode): Promise<boolean> {
   if (importRouteExpired()) {
     await logImportCall({ mode, counts: {}, status: 410, ip: requestIp(req) });
-    res.status(410).type("html").send(pageShell("Import expired", "<p>This import page expired after 2027-01-03T23:59:59Z.</p>"));
+    sendFailure(req, res, 410, "This import page expired after 2027-01-03T23:59:59Z.");
     return false;
   }
   if (!req.isAuthenticated()) {
     await logImportCall({ mode, counts: {}, status: 401, ip: requestIp(req) });
-    res.status(401).type("html").send(pageShell("Sign in required", "<p>Sign in as the manager, then open this page again.</p>"));
+    sendFailure(req, res, 401, "Sign in as the manager, then open this page again.");
     return false;
   }
   const [user] = await db.select({ role: usersTable.role, archivedAt: usersTable.archivedAt }).from(usersTable)
     .where(eq(usersTable.id, req.user.id));
   if (user?.role !== "admin" || user.archivedAt) {
     await logImportCall({ mode, counts: {}, status: 403, ip: requestIp(req) });
-    res.status(403).type("html").send(pageShell("Manager access required", "<p>This page is only for the signed-in manager.</p>"));
+    sendFailure(req, res, 403, "This page is only for the signed-in manager.");
     return false;
   }
   return true;
@@ -209,14 +221,52 @@ async function requireUiToken(req: Request, res: Response, mode: ImportMode): Pr
   if (state.tokenOk) {
     if (importRouteExpired()) {
       await logImportCall({ mode, counts: {}, status: 410, ip: requestIp(req) });
-      res.status(410).type("html").send(pageShell("Import expired", "<p>This import page expired after 2027-01-03T23:59:59Z.</p>"));
+      sendFailure(req, res, 410, "This import page expired after 2027-01-03T23:59:59Z.");
       return false;
     }
     return true;
   }
   await logImportCall({ mode, counts: {}, status: 401, ip: requestIp(req) });
-  res.status(401).type("html").send(pageShell("Token required", "<p>Upload the import token file first.</p>"));
+  sendFailure(req, res, 401, "Upload the import token file first.");
   return false;
+}
+
+async function uiSnapshot(req: Request) {
+  const sid = getSessionId(req)!;
+  const [state, locks] = await Promise.all([loadUiState(sid), importLockState()]);
+  const status = state.tokenOk ? await importStatus() : null;
+  if (status) {
+    await logImportCall({
+      mode: "status",
+      counts: {
+        tables: Object.keys(status.counts).length,
+        rows: Object.values(status.counts).reduce((sum, count) => sum + count, 0),
+        rowsLocked: locks.rowsLocked,
+        filesLocked: locks.filesLocked,
+      },
+      status: 200,
+      ip: requestIp(req),
+    });
+  }
+  return {
+    tokenOk: state.tokenOk,
+    dryRunReady: Boolean(state.dryRunSha256),
+    rowsLocked: locks.rowsLocked,
+    filesLocked: locks.filesLocked,
+    counts: status?.counts ?? {},
+    lastResult: state.lastResult,
+    expiresAt: "2027-01-03T23:59:59.000Z",
+  };
+}
+
+function finishUi(req: Request, res: Response, status = 200): void {
+  if (wantsJson(req)) {
+    void uiSnapshot(req).then((body) => res.status(status).json(body)).catch((error: unknown) => {
+      res.status(500).json({ error: error instanceof Error ? error.message : "Import status failed." });
+    });
+    return;
+  }
+  res.redirect(303, "/admin/import-replit");
 }
 
 function uploadedFile(req: Request, field: string): Express.Multer.File | undefined {
@@ -230,7 +280,13 @@ export function registerImportPage(app: Express): void {
     await renderPage(req, res);
   });
 
-  app.post("/admin/import-replit/token", upload.fields([{ name: "tokenFile", maxCount: 1 }]), async (req, res) => {
+  app.get("/api/admin/import-ui", async (req, res) => {
+    if (!await requireManager(req, res, "page")) return;
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await uiSnapshot(req));
+  });
+
+  app.post(["/admin/import-replit/token", "/api/admin/import-ui/token"], upload.fields([{ name: "tokenFile", maxCount: 1 }]), async (req, res) => {
     if (!await requireManager(req, res, "page")) return;
     const sid = getSessionId(req);
     const file = uploadedFile(req, "tokenFile");
@@ -238,14 +294,14 @@ export function registerImportPage(app: Express): void {
     const auth = await authorizeImportRequest({ ip: requestIp(req), token, mode: "page" });
     if (!sid || !auth.ok) {
       if (sid) await saveUiState(sid, { tokenOk: false, lastResult: auth.ok ? "Token rejected." : auth.error });
-      res.status(auth.ok ? 401 : auth.status).type("html").send(pageShell("Token rejected", `<p>${escapeHtml(auth.ok ? "Token rejected." : auth.error)}</p><p><a href="/admin/import-replit">Back</a></p>`));
+      sendFailure(req, res, auth.ok ? 401 : auth.status, auth.ok ? "Token rejected." : auth.error);
       return;
     }
     await saveUiState(sid, { tokenOk: true, lastResult: "Token accepted." });
-    res.redirect(303, "/admin/import-replit");
+    finishUi(req, res);
   });
 
-  app.post("/admin/import-replit/data", upload.fields([{ name: "dataFile", maxCount: 1 }]), async (req, res) => {
+  app.post(["/admin/import-replit/data", "/api/admin/import-ui/data"], upload.fields([{ name: "dataFile", maxCount: 1 }]), async (req, res) => {
     const dryRun = req.body?.action !== "import";
     const mode: ImportMode = dryRun ? "dry-run" : "import";
     if (!await requireManager(req, res, mode)) return;
@@ -254,12 +310,12 @@ export function registerImportPage(app: Express): void {
     const file = uploadedFile(req, "dataFile");
     if (!file) {
       await saveUiState(sid, { lastResult: "Choose a JSON data file." });
-      res.redirect(303, "/admin/import-replit");
+      finishUi(req, res);
       return;
     }
     if (file.size > 32 * 1024 * 1024) {
       await saveUiState(sid, { lastResult: "Data file is larger than 32 MB." });
-      res.redirect(303, "/admin/import-replit");
+      finishUi(req, res);
       return;
     }
     const hash = createHash("sha256").update(file.buffer).digest("hex");
@@ -269,12 +325,12 @@ export function registerImportPage(app: Express): void {
       if (locks.rowsLocked) {
         await logImportCall({ mode, counts: {}, status: 410, ip: requestIp(req) });
         await saveUiState(sid, { lastResult: "Row import is locked." });
-        res.redirect(303, "/admin/import-replit");
+        finishUi(req, res, 410);
         return;
       }
       if (!state.dryRunSha256 || state.dryRunSha256 !== hash) {
         await saveUiState(sid, { lastResult: "Import for real needs a clean dry run of this same file first." });
-        res.redirect(303, "/admin/import-replit");
+        finishUi(req, res, 400);
         return;
       }
     }
@@ -304,10 +360,10 @@ export function registerImportPage(app: Express): void {
       await logImportCall({ mode, counts: {}, status: 400, ip: requestIp(req) });
       await saveUiState(sid, { dryRunSha256: dryRun ? null : state.dryRunSha256, lastResult: error instanceof Error ? error.message : "Import failed." });
     }
-    res.redirect(303, "/admin/import-replit");
+    finishUi(req, res);
   });
 
-  app.post("/admin/import-replit/zip", upload.fields([{ name: "zipFile", maxCount: 1 }]), async (req, res) => {
+  app.post(["/admin/import-replit/zip", "/api/admin/import-ui/zip"], upload.fields([{ name: "zipFile", maxCount: 1 }]), async (req, res) => {
     if (!await requireManager(req, res, "zip")) return;
     if (!await requireUiToken(req, res, "zip")) return;
     const sid = getSessionId(req)!;
@@ -315,18 +371,18 @@ export function registerImportPage(app: Express): void {
     if (locks.filesLocked) {
       await logImportCall({ mode: "zip", counts: {}, status: 410, ip: requestIp(req) });
       await saveUiState(sid, { lastResult: "File import is locked." });
-      res.redirect(303, "/admin/import-replit");
+      finishUi(req, res, 410);
       return;
     }
     const file = uploadedFile(req, "zipFile");
     if (!file) {
       await saveUiState(sid, { lastResult: "Choose a ZIP file." });
-      res.redirect(303, "/admin/import-replit");
+      finishUi(req, res);
       return;
     }
     if (file.size > 30 * 1024 * 1024) {
       await saveUiState(sid, { lastResult: "ZIP file is larger than 30 MB." });
-      res.redirect(303, "/admin/import-replit");
+      finishUi(req, res, 400);
       return;
     }
     const failed: string[] = [];
@@ -361,10 +417,10 @@ export function registerImportPage(app: Express): void {
       await logImportCall({ mode: "zip", counts: {}, status: 400, ip: requestIp(req) });
       await saveUiState(sid, { lastResult: error instanceof Error ? error.message : "ZIP import failed." });
     }
-    res.redirect(303, "/admin/import-replit");
+    finishUi(req, res);
   });
 
-  app.post("/admin/import-replit/files-done", async (req, res) => {
+  app.post(["/admin/import-replit/files-done", "/api/admin/import-ui/files-done"], async (req, res) => {
     if (!await requireManager(req, res, "files-done")) return;
     if (!await requireUiToken(req, res, "files-done")) return;
     const sid = getSessionId(req)!;
@@ -372,13 +428,13 @@ export function registerImportPage(app: Express): void {
     if (locks.filesLocked) {
       await logImportCall({ mode: "files-done", counts: {}, status: 410, ip: requestIp(req) });
       await saveUiState(sid, { lastResult: "File import is locked." });
-      res.redirect(303, "/admin/import-replit");
+      finishUi(req, res, 410);
       return;
     }
     await lockFileImport();
     await logImportCall({ mode: "files-done", counts: { filesLocked: true }, status: 200, ip: requestIp(req) });
     await saveUiState(sid, { lastResult: "Documents finished. File import is locked." });
-    res.redirect(303, "/admin/import-replit");
+    finishUi(req, res);
   });
 
   app.use("/admin/import-replit", (error: unknown, _req: Request, res: Response, next: NextFunction) => {

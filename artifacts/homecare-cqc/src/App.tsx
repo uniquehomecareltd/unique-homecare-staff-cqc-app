@@ -57,6 +57,7 @@ import ActionTracker from "@/pages/ActionTracker";
 import RecruitmentApply from "@/pages/RecruitmentApply";
 import RecruitmentReference from "@/pages/RecruitmentReference";
 import PrivacyPolicy from "@/pages/PrivacyPolicy"; // KLO93PRIVACY
+import ImportReplit from "@/pages/ImportReplit";
 
 const queryClient = new QueryClient();
 
@@ -336,6 +337,7 @@ function Router() {
               {user?.role === "admin" && <Route path="/expiry-radar" component={ExpiryRadar} />}
               {user?.role === "admin" && <Route path="/evidence-binder" component={EvidenceBinder} />}
               {user?.role === "admin" && <Route path="/action-tracker" component={ActionTracker} />}
+              <Route path="/admin/import-replit" component={user?.role === "admin" ? ImportReplit : ManagerOnlyNotice} />
               <Route component={NotFound} />
             </Switch>
           </AppLayout>
