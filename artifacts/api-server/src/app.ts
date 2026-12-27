@@ -74,6 +74,13 @@ app.put(
     }
   },
 );
+app.use("/api/admin/import-replit", (req, res, next) => {
+  if (req.method === "POST") {
+    express.json({ limit: "32mb" })(req, res, next);
+    return;
+  }
+  next();
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
