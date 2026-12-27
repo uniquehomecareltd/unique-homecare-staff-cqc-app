@@ -99,7 +99,13 @@ function frontendDistDir(): string | null {
 
 const publicDir = frontendDistDir();
 if (publicDir) {
-  app.use(express.static(publicDir, { index: false, fallthrough: true }));
+  app.use(express.static(publicDir, {
+    index: false,
+    fallthrough: true,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-store");
+    },
+  }));
   app.get(/^(?!\/api\/).*/, (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
       next();
@@ -108,13 +114,17 @@ if (publicDir) {
     res.sendFile(path.join(publicDir, "index.html"));
   });
 }
-app.use("/api", (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
   if (res.headersSent) {
     next(error);
     return;
   }
   const reason = error instanceof Error ? error.message : "unknown error";
-  res.status(500).json({ error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240) });
+  const stage = req.path.startsWith("/api/") ? "request" : "page";
+  res.status(500).json({
+    error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240),
+    stage,
+  });
 });
 
 // Do not log or echo parser/database errors for sensitive client requests.

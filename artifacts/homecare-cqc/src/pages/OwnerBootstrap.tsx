@@ -22,9 +22,14 @@ export default function OwnerBootstrap() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ secret }),
       });
-      const body = await res.json().catch(() => null) as { error?: string; staffCode?: string; oneTimePin?: string } | null;
+      const raw = await res.text();
+      let body: { error?: string; stage?: string; staffCode?: string; oneTimePin?: string } | null = null;
+      try { body = JSON.parse(raw) as typeof body; } catch { body = null; }
       if (!res.ok || !body?.staffCode || !body.oneTimePin) {
-        setError(body?.error ?? `Owner bootstrap failed (HTTP ${res.status}). The server did not return a reason.`);
+        const reason = body?.error
+          ? `${body.error}${body.stage ? ` (${body.stage})` : ""}`
+          : `Owner bootstrap failed (HTTP ${res.status}). ${raw.trim().slice(0, 240) || "The server returned an empty response."}`;
+        setError(reason);
         return;
       }
       setResult({ staffCode: body.staffCode, oneTimePin: body.oneTimePin });
