@@ -99,6 +99,22 @@ async function loadSchema(client: QueryClient) {
   return { byTable, primaryKeys, foreignKeys: fks.rows };
 }
 
+function arrayValue(value: unknown): unknown {
+  if (Array.isArray(value) || value == null) return value;
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
 function normalizeRow(row: Row, columns: Map<string, string>, dropped: Set<string>): Row {
   const normalized: Row = {};
   for (const [rawKey, rawValue] of Object.entries(row)) {
@@ -114,6 +130,8 @@ function normalizeRow(row: Row, columns: Map<string, string>, dropped: Set<strin
       } catch {
         normalized[key] = rawValue;
       }
+    } else if (type === "ARRAY") {
+      normalized[key] = arrayValue(rawValue);
     } else {
       normalized[key] = rawValue;
     }
@@ -207,7 +225,8 @@ export async function importReplitTables(input: { tables?: Record<string, Row[]>
       }
     }
 
-    if (!dryRun) await client.query("begin");
+    await client.query("SET statement_timeout = 120000");
+    await client.query("begin");
     try {
       for (const tableName of ordered) {
         const rows = tables[tableName] ?? [];
@@ -226,6 +245,7 @@ export async function importReplitTables(input: { tables?: Record<string, Row[]>
 
         for (const raw of rows) {
           try {
+            await client.query("savepoint import_row");
             const row = normalizeRow(raw, columns, dropped);
             if (tableName === "users") {
               const targetId = userRemap.get(text(row.id)) ?? text(row.id);
@@ -254,11 +274,13 @@ export async function importReplitTables(input: { tables?: Record<string, Row[]>
             const existing = await client.query(`select 1 from ${tableName} where ${where} limit 1`, primaryKey.map((key) => row[key]));
             if (existing.rowCount) tableSummary.wouldUpdate++;
             else tableSummary.wouldInsert++;
-            if (dryRun) continue;
-
             const entries = Object.entries(row).filter(([key]) => columns.has(key));
             const names = entries.map(([key]) => key);
-            const values = entries.map(([, value]) => value !== null && typeof value === "object" ? JSON.stringify(value) : value);
+            const values = entries.map(([name, value]) => {
+              const type = columns.get(name);
+              if (type === "ARRAY") return value;
+              return value !== null && typeof value === "object" ? JSON.stringify(value) : value;
+            });
             const placeholders = names.map((name, index) => {
               const type = columns.get(name);
               return type === "json" || type === "jsonb" ? `$${index + 1}::jsonb` : `$${index + 1}`;
@@ -269,16 +291,20 @@ export async function importReplitTables(input: { tables?: Record<string, Row[]>
                on conflict (${primaryKey.join(", ")}) do update set ${updates.join(", ") || `${primaryKey[0]} = excluded.${primaryKey[0]}`}`,
               values,
             );
-            tableSummary.insertedOrUpdated++;
+            if (!dryRun) tableSummary.insertedOrUpdated++;
+            await client.query("release savepoint import_row");
           } catch (error) {
+            await client.query("rollback to savepoint import_row").catch(() => undefined);
             tableSummary.errors.push(error instanceof Error ? error.message : "Row import failed.");
           }
         }
         tableSummary.unknownColumnsDropped = [...dropped];
-        if (!dryRun && tableSummary.errors.length) throw new Error(`${tableName} import failed.`);
+        if (tableSummary.errors.length) throw new Error(`${tableName} import failed: ${tableSummary.errors[0]}`);
       }
 
-      if (!dryRun) {
+      if (dryRun) {
+        await client.query("rollback");
+      } else {
         const serials = await client.query<{ table_name: string; column_name: string }>(`
           select table_name, column_name
           from information_schema.columns
@@ -294,7 +320,7 @@ export async function importReplitTables(input: { tables?: Record<string, Row[]>
         await client.query("commit");
       }
     } catch (error) {
-      if (!dryRun) await client.query("rollback");
+      await client.query("rollback");
       throw error;
     }
 

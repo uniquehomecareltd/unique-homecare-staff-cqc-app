@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
 import { appDataSeedsTable, domainsTable, kloeQuestionsTable, kloesTable, questionnairesTable, questionnaireAnswersTable, responsiveCareTable, staffInvitesTable, usersTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { CQC_QUESTIONS } from "./cqcSeedData";
@@ -57,6 +57,7 @@ export async function runStartupTasks(): Promise<void> {
   const { importedExisting } = await bootstrapSchema();
   await ensureLoginAttemptTable();
   await ensureImportGuardTables();
+  await pool.query("DELETE FROM replit_import_chunks");
   const restored = await restoreStoredObjectsFromDatabase();
   if (restored > 0) logger.info({ restored }, "Restored uploaded files from PostgreSQL");
   await migrateCareClientArchiveColumns();

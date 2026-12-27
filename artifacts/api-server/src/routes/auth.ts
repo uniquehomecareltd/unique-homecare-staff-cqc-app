@@ -107,14 +107,20 @@ router.get("/auth/needs-setup", async (_req: Request, res: Response) => {
 
 // GET /api/auth/user — return current session user
 router.get("/auth/user", async (req: Request, res: Response) => {
-  const [current] = req.user
-    ? await db.select().from(usersTable).where(eq(usersTable.id, req.user.id))
-    : [undefined];
-  res.json(
-    GetCurrentAuthUserResponse.parse({
-      user: current ? userToAuthUser(current) : null,
-    }),
-  );
+  try {
+    const [current] = req.user
+      ? await db.select().from(usersTable).where(eq(usersTable.id, req.user.id))
+      : [undefined];
+    res.json(
+      GetCurrentAuthUserResponse.parse({
+        user: current ? userToAuthUser(current) : null,
+      }),
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    req.log?.error({ err: error }, "Could not read the current user");
+    res.status(500).json({ error: reason.replace(/postgres(?:ql)?:\/\/\S+/gi, "[database]").slice(0, 240), stage: "auth-user" });
+  }
 });
 
 function requestTimedOut(res: Response): boolean {

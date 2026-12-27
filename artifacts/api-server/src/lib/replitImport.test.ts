@@ -9,6 +9,7 @@ import { sourceFile } from "./clientSourceDocuments";
 import { objectStorageClient, ObjectStorageService } from "./objectStorage";
 import { buildStoredZip, readZipEntries } from "./replitImportZip";
 import {
+  importReplitTables,
   importRouteExpired,
   importStoredFile,
   resolveImportObjectKey,
@@ -281,4 +282,29 @@ test("file route requires a manager session and accepts a raw body", async () =>
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
+});
+
+test("dry run inserts action proposal arrays inside a rolled-back transaction", async () => {
+  await pool.query("DELETE FROM action_proposals WHERE source_key = 'import-array-test'");
+  const row = {
+    id: 900001,
+    source_key: "import-array-test",
+    source_hash: "h",
+    source_label: "l",
+    source_href: "/x",
+    source_refs: ["a", "b"],
+    kloe_id: 1,
+    title: "t",
+    description: "d",
+    status: "proposed",
+  };
+  const dry = await importReplitTables({ dryRun: true, tables: { action_proposals: [row] } });
+  assert.equal(dry.tables.action_proposals?.errors.length, 0);
+  const afterDry = await pool.query("SELECT count(*)::int AS count FROM action_proposals WHERE source_key = 'import-array-test'");
+  assert.equal(afterDry.rows[0]?.count, 0);
+  const real = await importReplitTables({ dryRun: false, tables: { action_proposals: [row] } });
+  assert.equal(real.tables.action_proposals?.insertedOrUpdated, 1);
+  const stored = await pool.query<{ source_refs: string[] }>("SELECT source_refs FROM action_proposals WHERE source_key = 'import-array-test'");
+  assert.deepEqual(stored.rows[0]?.source_refs, ["a", "b"]);
+  await pool.query("DELETE FROM action_proposals WHERE source_key = 'import-array-test'");
 });
