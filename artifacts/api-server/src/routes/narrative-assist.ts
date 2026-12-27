@@ -111,7 +111,11 @@ router.post("/narrative-assist", async (req, res): Promise<void> => {
       return;
     }
     res.json({ text });
-  } catch {
+  } catch (error) {
+    if ((error as { code?: string }).code === "AI_DISABLED") {
+      res.json({ text: details.slice(0, maxLength), unavailable: true });
+      return;
+    }
     res.status(503).json({ error: "Writing assistance timed out or is unavailable. Please try again." });
   } finally {
     active--;

@@ -401,6 +401,13 @@ export async function reconcileDocumentDraft(profileId: string): Promise<void> {
       eq(clientDocumentDraftsTable.leaseToken, token), eq(clientDocumentDraftsTable.enabled, 1),
       eq(clientDocumentDraftsTable.consentVersion, DOCUMENT_DRAFT_CONSENT_VERSION)));
   } catch (error) {
+    if ((error as { code?: string }).code === "AI_DISABLED") {
+      await db.update(clientDocumentDraftsTable).set({
+        status: "pending", error: null, leaseToken: null, leaseUntil: null,
+      }).where(and(eq(clientDocumentDraftsTable.profileId, profileId),
+        eq(clientDocumentDraftsTable.version, settings.version), eq(clientDocumentDraftsTable.leaseToken, token)));
+      return;
+    }
     console.error("Document draft failed", { profileId, category: draftFailureKind(error),
       reason: error instanceof DraftFailure ? error.safeReason : undefined,
       sourceCount: source.sourceRefs.length });

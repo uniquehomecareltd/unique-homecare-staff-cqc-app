@@ -65,6 +65,10 @@ const providerMessage = (data: unknown) => {
  * delivery id. Never logs or returns the message body, recipient or link.
  */
 export async function sendPortalEmail(input: { deliveryId: string; to: string; subject: string; text: string }): Promise<ProviderOutcome> {
+  if (!process.env.RESEND_API_KEY?.trim()) {
+    return { status: "rejected", providerStatus: null, providerMessageId: null,
+      detail: "Email sending is switched off. Copy the link and share it yourself." };
+  }
   let timer: NodeJS.Timeout | undefined;
   try {
     const request = sendResendEmail({

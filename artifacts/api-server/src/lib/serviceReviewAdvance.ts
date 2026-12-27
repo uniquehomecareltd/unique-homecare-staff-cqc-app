@@ -318,6 +318,11 @@ export async function advanceServiceReview(requesterId: string): Promise<boolean
     });
     return true;
   } catch (e) {
+    if ((e as { code?: string }).code === "AI_DISABLED") {
+      await db.update(serviceReviewsTable).set({ status: "pending", error: null,
+        leaseToken: null, leaseUntil: null }).where(owned);
+      return false;
+    }
     await db.update(serviceReviewsTable).set({ status: "failed", error: (e as Error).message,
       retryAvailableAt: claimed.stepAttempts >= SERVICE_MAX_ATTEMPTS
         ? new Date(Date.now() + SERVICE_RETRY_COOLDOWN_MS) : null,

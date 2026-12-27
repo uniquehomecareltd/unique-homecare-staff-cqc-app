@@ -137,8 +137,11 @@ router.post("/clients/:id/draft/:previewId/step", endpoint(async (req, res, user
     else if (text.includes("EVIDENCE_CAPACITY_EXCEEDED") || text.length > PREVIEW_OUTPUT_CHARS || Buffer.byteLength(JSON.stringify(text), "utf8") > 48_000) diagnostic = "OUTPUT_CAPACITY";
     else output = text;
   } catch (e) {
-    const status = (e as { status?: number }).status;
-    diagnostic = status === 429 ? "PROVIDER_RATE_LIMIT" : status === 413 ? "PROVIDER_CAPACITY" : "PROVIDER_INTERRUPTED";
+    if ((e as { code?: string }).code === "AI_DISABLED") diagnostic = null;
+    else {
+      const status = (e as { status?: number }).status;
+      diagnostic = status === 429 ? "PROVIDER_RATE_LIMIT" : status === 413 ? "PROVIDER_CAPACITY" : "PROVIDER_INTERRUPTED";
+    }
   } finally {
     // The remote call settled even if authority was revoked during processing.
     // If storage is unavailable, leave the conservative lease to expire.
@@ -153,7 +156,7 @@ router.post("/clients/:id/draft/:previewId/step", endpoint(async (req, res, user
     if (job.leaseToken !== claim.token) return view(job, plan);
     const outputs = output ? [...job.outputs, output] : job.outputs;
     const [saved] = await tx.update(previews).set({
-      outputs, status: output ? outputs.length === job.totalSteps ? "ready" : "pending" : "retry_required",
+      outputs, status: output ? outputs.length === job.totalSteps ? "ready" : "pending" : diagnostic ? "retry_required" : "pending",
       diagnostic, leaseToken: null, leaseUntil: null,
     }).where(eq(previews.id, jobId)).returning();
     return view(saved, plan);

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useFeatures } from "@/hooks/use-features";
 import type { ServiceReview as Review } from "@workspace/api-client-react";
 
 async function request(path = "", init?: RequestInit): Promise<Review> {
@@ -21,6 +22,7 @@ async function request(path = "", init?: RequestInit): Promise<Review> {
 }
 
 export default function ServiceReview() {
+  const features = useFeatures();
   const [data, setData] = useState<Review | null>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -126,8 +128,13 @@ export default function ServiceReview() {
       <p className="text-sm text-muted-foreground">Manager-only, source-cited draft. No CQC rating,
         self-assessment answer, action status or care record is changed by this review.</p></header>
     {error && <p role="alert" className="text-destructive">{error}</p>}
-    {!data && !error && <p>Loading evidence inventory…</p>}
-    {data && <>
+    {!features.ai && (
+      <p className="rounded-xl border p-5 text-sm text-muted-foreground">
+        AI review is switched off. You can still read KLOEs, evidence, and documents without it.
+      </p>
+    )}
+    {!data && !error && features.ai && <p>Loading evidence inventory…</p>}
+    {features.ai && data && <>
       <section className="rounded-xl border p-5 space-y-3">
         <h2 className="font-semibold">Confidential AI processing consent</h2>
         <p className="text-sm">With manager approval, this sends service KLOEs, questions, self-assessments

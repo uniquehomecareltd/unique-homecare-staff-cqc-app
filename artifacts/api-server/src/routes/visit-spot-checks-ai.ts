@@ -33,7 +33,9 @@ export class SpotCheckAIFormatError extends Error {
 }
 
 export async function generateSpotCheckAssessment(summary: SpotCheckMonthlyAggregate) {
-  const completion = await openai.chat.completions.create({
+  let completion;
+  try {
+    completion = await openai.chat.completions.create({
     model: "gpt-5.6-luna",
     max_completion_tokens: 8192,
     response_format: {
@@ -44,7 +46,19 @@ export async function generateSpotCheckAssessment(summary: SpotCheckMonthlyAggre
       { role: "system", content: `You are drafting a manager's internal learning review from structured aggregate visit spot check counts only. Produce a concise overview and short arrays of strengths, recurringConcerns, trainingNeeds, and recommendedActions. Cite counts and fixed category keys when making claims. Checks can be submitted partially: for each observation, total checks minus the four reported result counts is pending/unanswered, NOT meets standard. An absence of concerns is not proof of safe care. Do not invent visits, evidence, events, people, reasons, severity, or care correctness. No CQC rating or compliance decision. If evidence is insufficient say so. Recommendations must be framed as suggestions for human review. Return empty arrays for unsupported sections.` },
       { role: "user", content: JSON.stringify(summary) },
     ],
-  });
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "AI_DISABLED") {
+      return {
+        overview: "AI assessment is switched off. Review the visit counts directly.",
+        strengths: [],
+        recurringConcerns: [],
+        trainingNeeds: [],
+        recommendedActions: [],
+      };
+    }
+    throw error;
+  }
   const choice = completion.choices[0];
   if (choice?.finish_reason !== "stop" || choice.message?.refusal || !choice.message?.content)
     throw new SpotCheckAIFormatError("AI did not complete the assessment. Please try again.");

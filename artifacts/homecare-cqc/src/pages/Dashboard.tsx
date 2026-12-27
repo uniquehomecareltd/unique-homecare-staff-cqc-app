@@ -12,6 +12,7 @@ import { ArrowRight, Activity, AlertCircle, CheckCircle2, ShieldAlert, ChevronDo
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { downloadReadinessReportPdf } from "@/lib/readiness-report-pdf";
+import { useFeatures } from "@/hooks/use-features";
 
 const GUIDE_SECTIONS = [
   {
@@ -48,7 +49,7 @@ const GUIDE_SECTIONS = [
     icon: FileText,
     title: "Documents",
     href: "/documents",
-    description: "Upload policies, procedures, and other key documents. Documents can be linked to KLOEs so you always know which policies support which inspection criteria. Uploading a document triggers an AI analysis that highlights compliance strengths and gaps.",
+    description: "Upload policies, procedures, and other key documents. Documents can be linked to KLOEs so you always know which policies support which inspection criteria. Staff can open and read every file.",
   },
   {
     icon: ListChecks,
@@ -118,7 +119,7 @@ function GettingStartedGuide() {
             <ol className="text-sm text-muted-foreground space-y-1 list-decimal list-inside">
               <li>Go to <Link href="/kloes" className="text-primary font-medium hover:underline">KLOEs</Link> and set a self-assessed rating for each question using available evidence.</li>
               <li>Where you find a gap, click <strong>Add Action</strong> to create a tracked improvement task.</li>
-              <li>Upload your key policies in <Link href="/documents" className="text-primary font-medium hover:underline">Documents</Link> — the AI will highlight any gaps.</li>
+              <li>Upload your key policies in <Link href="/documents" className="text-primary font-medium hover:underline">Documents</Link> so staff can read them.</li>
               <li>Start a <Link href="/questionnaires" className="text-primary font-medium hover:underline">Self-Assessment questionnaire</Link> and share the staff link so your team can contribute.</li>
               <li>Log a mock inspection in the <Link href="/audits" className="text-primary font-medium hover:underline">Audit Log</Link> to track your baseline rating.</li>
             </ol>
@@ -259,6 +260,7 @@ function ReadinessReportDialog({ report, open, onClose }: { report: ReadinessRep
 }
 
 export default function Dashboard() {
+  const features = useFeatures();
   const [reportOpen, setReportOpen] = useState(false);
   const [selectedReport, setSelectedReport] = useState<ReadinessReport | null>(null);
   const queryClient = useQueryClient();
@@ -315,6 +317,7 @@ export default function Dashboard() {
           <p className="text-muted-foreground mt-2">Overview of Unique Homecare's current CQC compliance status.</p>
         </div>
         <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
+          {features.ai && (
           <Button
             onClick={handleGenerateReport}
             disabled={isGenerating}
@@ -324,6 +327,7 @@ export default function Dashboard() {
             <FileBarChart className="w-4 h-4 mr-2" />
             {isGenerating ? "Generating Report…" : "Generate Report"}
           </Button>
+          )}
           <div className="flex flex-col items-end">
             <span className="text-sm font-medium text-muted-foreground mb-1">Expected Self-Assessment</span>
             <RatingBadge rating={summary.overallRating} className="text-lg px-4 py-1" />

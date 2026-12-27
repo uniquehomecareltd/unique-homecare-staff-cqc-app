@@ -258,7 +258,7 @@ router.post("/auth/forgot-password", async (req: Request, res: Response): Promis
       return { created, token, account };
     });
 
-    if (issued) {
+    if (issued && process.env.RESEND_API_KEY?.trim()) {
       const { created, token, account } = issued;
       try {
         await sendPinRecoveryEmail({

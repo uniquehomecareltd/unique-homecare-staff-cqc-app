@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@workspace/auth-web";
 import { useToast } from "@/hooks/use-toast";
+import { useFeatures } from "@/hooks/use-features";
 import {
   FileText,
   UploadCloud,
@@ -67,6 +68,7 @@ export default function DocumentsPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const canManage = user?.role === "admin";
+  const features = useFeatures();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -175,7 +177,9 @@ export default function DocumentsPage() {
       setUploadProgress((prev) => ({ ...prev, [fileId]: 100 }));
       toast({
         title: "Document uploaded",
-        description: `${file.name} has been uploaded and analysis started.`,
+        description: features.ai
+          ? `${file.name} has been uploaded and analysis started.`
+          : `${file.name} has been uploaded. AI analysis is switched off, so the file is stored as uploaded.`,
       });
       
       queryClient.invalidateQueries({ queryKey: getListDocumentsQueryKey() });
@@ -306,7 +310,9 @@ export default function DocumentsPage() {
         <h1 className="text-3xl font-bold tracking-tight">Documents</h1>
         <p className="text-muted-foreground mt-2">
           {canManage
-            ? "Upload policies, reports, and evidence. Our AI will analyze them and suggest KLOE matches."
+            ? features.ai
+              ? "Upload policies, reports, and evidence. Our AI will analyze them and suggest KLOE matches."
+              : "Upload policies, reports, and evidence. Staff can open and read every file."
             : "Read the service policies, procedures, and compliance files."}
         </p>
       </div>
@@ -379,7 +385,9 @@ export default function DocumentsPage() {
               <FileBox className="w-12 h-12 text-muted-foreground/50 mb-4" />
               <h3 className="text-lg font-medium">No documents yet</h3>
               <p className="text-muted-foreground mt-1 max-w-sm">
-                Upload your first document to see the AI analysis in action.
+                {features.ai
+                  ? "Upload your first document to see the AI analysis in action."
+                  : "Upload your first document so staff can read it here."}
               </p>
             </CardContent>
           </Card>

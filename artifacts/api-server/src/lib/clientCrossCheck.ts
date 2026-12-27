@@ -469,6 +469,13 @@ export async function reconcile(profileId: string, actorId: string, retry = fals
       .where(and(eq(clientCrossChecksTable.profileId, profileId), eq(clientCrossChecksTable.version, settings.version),
         eq(clientCrossChecksTable.enabled, 1), eq(clientCrossChecksTable.leaseToken, token)));
   } catch (error) {
+    if ((error as { code?: string }).code === "AI_DISABLED") {
+      await db.update(clientCrossChecksTable)
+        .set({ status: "pending", error: null, leaseToken: null, leaseUntil: null })
+        .where(and(eq(clientCrossChecksTable.profileId, profileId), eq(clientCrossChecksTable.version, settings.version),
+          eq(clientCrossChecksTable.enabled, 1), eq(clientCrossChecksTable.leaseToken, token)));
+      return;
+    }
     await db.update(clientCrossChecksTable)
       .set({ status: "failed", error: error instanceof Error ? error.message.slice(0, 400) : "AI comparison failed.",
         fingerprint: source.fingerprint, findings: [], profileVersion: null, leaseToken: null, leaseUntil: null })

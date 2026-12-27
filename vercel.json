@@ -1,5 +1,10 @@
 {
   "installCommand": "pnpm install",
   "buildCommand": "pnpm run build",
-  "framework": null
+  "outputDirectory": "public",
+  "framework": null,
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/((?!assets/).*)", "destination": "/index.html" }
+  ]
 }

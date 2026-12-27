@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useFeatures } from "@/hooks/use-features";
 
 export interface NarrativeAssistProps {
   value: string;
@@ -31,6 +32,7 @@ export function NarrativeAssist({
   label,
   access,
 }: NarrativeAssistProps) {
+  const features = useFeatures();
   const detailsId = useId();
   const previewId = useId();
   const [open, setOpen] = useState(false);
@@ -151,7 +153,7 @@ export function NarrativeAssist({
     discard();
   };
 
-  if (disabled) return null;
+  if (disabled || !features.ai) return null;
 
   return (
     <>

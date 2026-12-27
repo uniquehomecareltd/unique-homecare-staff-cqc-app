@@ -91,6 +91,7 @@ function frontendDistDir(): string | null {
   const candidates = [
     path.resolve(here, "../../homecare-cqc/dist/public"),
     path.resolve(process.cwd(), "artifacts/homecare-cqc/dist/public"),
+    path.resolve(process.cwd(), "public"),
     path.resolve(process.cwd(), "dist/public"),
   ];
   return candidates.find((dir) => existsSync(path.join(dir, "index.html"))) ?? null;

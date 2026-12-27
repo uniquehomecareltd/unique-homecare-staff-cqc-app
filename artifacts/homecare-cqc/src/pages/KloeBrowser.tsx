@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useFeatures } from "@/hooks/use-features";
 import { Link } from "wouter";
 import {
   useListKloes,
@@ -45,6 +46,7 @@ type SuggestedAction = {
 };
 
 export default function KloeBrowser() {
+  const features = useFeatures();
   const [search, setSearch] = useState("");
   const [domainFilter, setDomainFilter] = useState<string>("all");
   const [suggestionKloe, setSuggestionKloe] = useState<Kloe | null>(null);
@@ -278,7 +280,7 @@ export default function KloeBrowser() {
                 </Link>
                 <div className="flex flex-col items-end gap-3 shrink-0">
                   <RatingBadge rating={kloe.rating} />
-                  {isLowRated(kloe.rating) && (
+                  {features.ai && isLowRated(kloe.rating) && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button

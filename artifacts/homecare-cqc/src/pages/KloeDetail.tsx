@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { NarrativeAssist } from "@/components/NarrativeAssist";
+import { useFeatures } from "@/hooks/use-features";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -56,6 +57,7 @@ const EVIDENCE_TYPES = [
 ];
 
 export default function KloeDetail() {
+  const features = useFeatures();
   const { id } = useParams<{ id: string }>();
   const kloeId = Number(id);
   const [, setLocation] = useLocation();
@@ -381,6 +383,7 @@ export default function KloeDetail() {
                 ))}
               </SelectContent>
             </Select>
+            {features.ai && (
             <Button
               variant="outline"
               size="sm"
@@ -393,6 +396,7 @@ export default function KloeDetail() {
                 : <><Sparkles className="w-4 h-4" /> Suggest Rating with AI</>
               }
             </Button>
+            )}
             <div className="mt-1">
                <RatingBadge rating={kloe.rating} />
             </div>
@@ -592,7 +596,7 @@ export default function KloeDetail() {
 
         <TabsContent value="actions" className="mt-6 space-y-4">
           {/* Amber banner — only shown for low-rated KLOEs */}
-          {(kloe.rating === "Requires Improvement" || kloe.rating === "Inadequate") && (
+          {features.ai && (kloe.rating === "Requires Improvement" || kloe.rating === "Inadequate") && (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 dark:border-amber-800/40 dark:bg-amber-900/10 px-4 py-3">
               <div className="flex items-start gap-3">
                 <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
