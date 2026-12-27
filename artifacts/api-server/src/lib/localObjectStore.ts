@@ -108,6 +108,31 @@ async function restoreToDisk(bucketName: string, objectName: string, bytes: Buff
   await tryDiskWrite(diskPath(bucketName, objectName), bytes);
 }
 
+function splitObjectKey(objectKeyValue: string): { bucketName: string; objectName: string } {
+  const slash = objectKeyValue.indexOf("/");
+  if (slash < 1 || objectKeyValue.includes("..") || objectKeyValue.startsWith("/") || objectKeyValue.includes("\\")) {
+    throw new Error("Invalid object path");
+  }
+  return { bucketName: objectKeyValue.slice(0, slash), objectName: objectKeyValue.slice(slash + 1) };
+}
+
+export async function storeImportedObject(input: {
+  objectKey: string;
+  bytes: Buffer;
+  contentType: string;
+  generation: string;
+}): Promise<void> {
+  const { bucketName, objectName } = splitObjectKey(input.objectKey);
+  await writeRow(input.objectKey, input.bytes, input.contentType, {}, input.generation);
+  const filePath = diskPath(bucketName, objectName);
+  await tryDiskWrite(filePath, input.bytes);
+  await tryDiskWrite(`${filePath}.meta.json`, JSON.stringify({
+    contentType: input.contentType,
+    metadata: {},
+    generation: input.generation,
+  }));
+}
+
 export async function restoreStoredObjectsFromDatabase(): Promise<number> {
   await ensureStoreTable();
   try {

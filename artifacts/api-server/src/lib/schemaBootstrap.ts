@@ -96,6 +96,36 @@ export async function bootstrapSchema(): Promise<{ importedExisting: boolean }> 
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_state (
+      id integer PRIMARY KEY,
+      rows_locked boolean NOT NULL DEFAULT false,
+      files_locked boolean NOT NULL DEFAULT false,
+      rows_locked_at timestamptz,
+      files_locked_at timestamptz
+    )
+  `);
+  await pool.query(`
+    INSERT INTO replit_import_state (id) VALUES (1)
+    ON CONFLICT (id) DO NOTHING
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_log (
+      id serial PRIMARY KEY,
+      called_at timestamptz NOT NULL DEFAULT now(),
+      mode text NOT NULL,
+      counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status integer NOT NULL,
+      ip text
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS replit_import_token_windows (
+      key varchar(64) PRIMARY KEY,
+      count integer NOT NULL,
+      expires_at timestamptz NOT NULL
+    )
+  `);
   await ensureRuntimeSecrets();
   return { importedExisting };
 }

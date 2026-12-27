@@ -1,6 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
+import { storeImportedObject } from "./localObjectStore";
+
+type QueryClient = {
+  query: typeof pool.query;
+};
 
 export const IMPORT_TOKEN_SHA256 = "9dd112afb2da7ca903636863b31feb8820c3a4fb707ecc2172015b3a7c5668f6";
 
@@ -11,7 +15,18 @@ const SKIP_TABLES = new Set([
   "login_attempt_windows",
   "app_runtime_secrets",
   "local_stored_objects",
+  "replit_import_state",
+  "replit_import_log",
+  "replit_import_token_windows",
 ]);
+
+export const IMPORT_EXPIRES_AT = "2027-01-03T23:59:59.000Z";
+export const IMPORT_TOKEN_FAILURE_LIMIT = 5;
+export const IMPORT_TOKEN_FAILURE_WINDOW_MS = 60 * 60 * 1000;
+
+export function importRouteExpired(now = Date.now()): boolean {
+  return now > Date.parse(IMPORT_EXPIRES_AT);
+}
 
 const OWNER_EMAIL = "michelle.thompson@unique-homecare.co.uk";
 
@@ -46,7 +61,7 @@ function isOwner(row: { email?: unknown; first_name?: unknown; last_name?: unkno
   return email === OWNER_EMAIL || (name === "michelle thompson" && text(row.role) === "admin");
 }
 
-async function loadSchema(client: PoolClient) {
+async function loadSchema(client: QueryClient) {
   const columns = await client.query<{ table_name: string; column_name: string; data_type: string }>(`
     select table_name, column_name, data_type
     from information_schema.columns
@@ -298,4 +313,130 @@ export async function importStatus() {
     counts[table.table_name] = Number(result.rows[0]?.count ?? 0);
   }
   return { counts, understoodTables: tables.rows.map((row) => row.table_name).filter((name) => !SKIP_TABLES.has(name)) };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function privateObjectPrefix(): string {
+  return (process.env.PRIVATE_OBJECT_DIR?.trim() || "/local-bucket/private").replace(/^\/+|\/+$/g, "");
+}
+
+function decodeKey(raw: string): string {
+  try {
+    return decodeURIComponent(raw.trim());
+  } catch {
+    return raw.trim();
+  }
+}
+
+export type ResolvedImportKey = {
+  objectKey: string;
+  kind: "document" | "personnel" | "safeguarding" | "care-plan" | "client-source";
+  documentId?: string;
+};
+
+export function resolveImportObjectKey(rawKey: string): ResolvedImportKey {
+  let key = decodeKey(rawKey).replaceAll("\\", "/");
+  if (!key || key.includes("..") || key.includes("\0")) throw new Error("Invalid object key.");
+
+  if (key.startsWith("https://storage.googleapis.com/")) {
+    const url = new URL(key);
+    key = url.pathname;
+  }
+  const privateMarker = key.includes("/.private/") ? "/.private/" : key.includes("/private/") ? "/private/" : "";
+  if (privateMarker && !key.startsWith("/objects/") && !key.startsWith("objects/")) {
+    key = key.slice(key.indexOf(privateMarker) + privateMarker.length);
+  }
+
+  const prefix = privateObjectPrefix();
+  const personnelMatch = key.match(/(?:^|\/)personnel\/([0-9a-f-]{36})$/i);
+  if (personnelMatch) {
+    return { objectKey: `${prefix}/personnel/${personnelMatch[1]}`, kind: "personnel", documentId: personnelMatch[1] };
+  }
+  const safeguardingMatch = key.match(/(?:^|\/)safeguarding\/([0-9a-f-]{36})$/i);
+  if (safeguardingMatch) {
+    return { objectKey: `${prefix}/safeguarding/${safeguardingMatch[1]}`, kind: "safeguarding", documentId: safeguardingMatch[1] };
+  }
+  if (UUID.test(key)) {
+    return { objectKey: `${prefix}/personnel/${key}`, kind: "personnel", documentId: key };
+  }
+
+  if (key.startsWith("/objects/")) key = key.slice("/objects/".length);
+  else if (key.startsWith("objects/")) key = key.slice("objects/".length);
+  key = key.replace(/^\/+/, "");
+
+  if (key.startsWith(`${prefix}/`)) {
+    const rest = key.slice(prefix.length + 1);
+    if (rest.startsWith("care-plans/")) return { objectKey: key, kind: "care-plan", documentId: rest.slice("care-plans/".length) };
+    if (rest.startsWith("client-source-documents/")) return { objectKey: key, kind: "client-source", documentId: rest.slice("client-source-documents/".length) };
+    return { objectKey: key, kind: "document" };
+  }
+
+  if (key.startsWith("care-plans/")) return { objectKey: `${prefix}/${key}`, kind: "care-plan", documentId: key.slice("care-plans/".length) };
+  if (key.startsWith("client-source-documents/")) {
+    return { objectKey: `${prefix}/${key}`, kind: "client-source", documentId: key.slice("client-source-documents/".length) };
+  }
+  if (!key || key.startsWith("/") || key.includes("..")) throw new Error("Invalid object key.");
+  return { objectKey: `${prefix}/${key}`, kind: "document" };
+}
+
+async function lookupPrivateFile(kind: "personnel" | "safeguarding", id: string) {
+  const table = kind === "personnel" ? "personnel_documents" : "safeguarding_documents";
+  const exists = await pool.query<{ exists: boolean }>(
+    "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1) AS exists",
+    [table],
+  );
+  if (!exists.rows[0]?.exists) return null;
+  const result = await pool.query<{ id: string; generation: string | null; content_type: string | null }>(
+    `SELECT id, generation, content_type FROM ${table} WHERE id = $1`,
+    [id],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function importStoredFile(input: {
+  key: string;
+  bytes: Buffer;
+  contentType: string;
+}): Promise<{ objectKey: string; size: number; generation: string; contentType: string; kind: string }> {
+  if (!input.bytes.length) throw new Error("Empty upload.");
+  let resolved = resolveImportObjectKey(input.key);
+
+  if (resolved.kind === "personnel" && resolved.documentId && UUID.test(input.key.trim())) {
+    const personnel = await lookupPrivateFile("personnel", resolved.documentId);
+    const safeguarding = personnel ? null : await lookupPrivateFile("safeguarding", resolved.documentId);
+    if (!personnel && safeguarding) {
+      resolved = {
+        objectKey: `${privateObjectPrefix()}/safeguarding/${resolved.documentId}`,
+        kind: "safeguarding",
+        documentId: resolved.documentId,
+      };
+    }
+  }
+
+  let generation = createHash("sha256").update(input.bytes).digest("hex").slice(0, 32);
+  let contentType = input.contentType || "application/octet-stream";
+  if ((resolved.kind === "personnel" || resolved.kind === "safeguarding") && resolved.documentId) {
+    const row = await lookupPrivateFile(resolved.kind, resolved.documentId);
+    if (row?.generation) generation = row.generation;
+    if (row?.content_type) contentType = input.contentType || row.content_type;
+    if (row && !row.generation) {
+      const table = resolved.kind === "personnel" ? "personnel_documents" : "safeguarding_documents";
+      await pool.query(`UPDATE ${table} SET generation = $1 WHERE id = $2 AND generation IS NULL`, [generation, resolved.documentId]);
+    }
+  }
+
+  await storeImportedObject({
+    objectKey: resolved.objectKey,
+    bytes: input.bytes,
+    contentType,
+    generation,
+  });
+  return {
+    objectKey: resolved.objectKey,
+    size: input.bytes.length,
+    generation,
+    contentType,
+    kind: resolved.kind,
+  };
 }

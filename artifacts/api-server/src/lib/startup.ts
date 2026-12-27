@@ -7,6 +7,7 @@ import { CQC_DOMAINS, CQC_KLOES } from "./kloeSeedData";
 import { logger } from "./logger";
 import { bootstrapSchema } from "./schemaBootstrap";
 import { ensureLoginAttemptTable } from "./login-attempt-limiter";
+import { ensureImportGuardTables } from "./replitImportGuard";
 import { noteOwnerBootstrapState } from "./ownerBootstrap";
 import { restoreStoredObjectsFromDatabase } from "./localObjectStore";
 import { retrySourceCleanup } from "./clientSourceDocuments";
@@ -55,6 +56,7 @@ const SEED_STAFF = [
 export async function runStartupTasks(): Promise<void> {
   const { importedExisting } = await bootstrapSchema();
   await ensureLoginAttemptTable();
+  await ensureImportGuardTables();
   const restored = await restoreStoredObjectsFromDatabase();
   if (restored > 0) logger.info({ restored }, "Restored uploaded files from PostgreSQL");
   await migrateCareClientArchiveColumns();
