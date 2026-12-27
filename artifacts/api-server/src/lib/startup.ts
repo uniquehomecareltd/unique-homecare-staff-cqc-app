@@ -7,6 +7,7 @@ import { CQC_DOMAINS, CQC_KLOES } from "./kloeSeedData";
 import { logger } from "./logger";
 import { bootstrapSchema } from "./schemaBootstrap";
 import { ensureLoginAttemptTable } from "./login-attempt-limiter";
+import { noteOwnerBootstrapState } from "./ownerBootstrap";
 import { restoreStoredObjectsFromDatabase } from "./localObjectStore";
 import { retrySourceCleanup } from "./clientSourceDocuments";
 import { migrateClientProfileShares } from "./clientProfileShareMigration";
@@ -142,6 +143,7 @@ export async function runStartupTasks(): Promise<void> {
       }
     }
     await requireBaselineManagerPinChange();
+    await noteOwnerBootstrapState();
   } catch (err) {
     logger.error({ err }, "Startup tasks failed");
   }

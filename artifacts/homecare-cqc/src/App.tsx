@@ -38,6 +38,7 @@ import Clients from "@/pages/Clients";
 import CareClients from "@/pages/CareClients";
 import ClientDetail from "@/pages/ClientDetail";
 import ForgotPin from "@/pages/ForgotPin";
+import OwnerBootstrap from "@/pages/OwnerBootstrap";
 import ResetPin from "@/pages/ResetPin";
 import { useAuth } from "@workspace/auth-web";
 import logo from "/unique-homecare-logo.png";
@@ -277,6 +278,7 @@ function Router() {
       <Route path="/recruitment/apply" component={RecruitmentApply} />
       <Route path="/recruitment/reference" component={RecruitmentReference} />
       <Route path="/forgot-pin" component={ForgotPin} />
+      <Route path="/owner-bootstrap" component={OwnerBootstrap} />
       <Route path="/reset-pin/:token" component={ResetPin} />
 
       {/* All other routes require login */}
